@@ -1,3 +1,9 @@
+> [!NOTE]
+> This is AnkiQuest's fork of [HuangAntimony/Hoshi-Reader-Android](https://github.com/HuangAntimony/Hoshi-Reader-Android).
+> It installs as `org.ankiquest.hoshi`, beside upstream's app, and also works with
+> [AnkiQuest](https://github.com/AnkiQuest/AnkiQuest-Android), an AnkiDroid fork:
+> choose AnkiQuest in the Anki settings. Everything below is upstream's README.
+
 <div align="center">
 
 # Hoshi Reader Android
@@ -72,7 +78,7 @@ This project brings [Hoshi Reader](https://github.com/Manhhao/Hoshi-Reader) to A
 
 ### Anki Card Mining
 
-- Create cards through AnkiDroid or AnkiConnect, with multiple card formats, duplicate checks, and access to existing notes.
+- Create cards through AnkiDroid, kuma3 Anki, AnkiQuest or AnkiConnect, with multiple card formats, duplicate checks, and access to existing notes.
 - Use [Lapis](https://github.com/donkuri/lapis), Kiku, or Senren field presets and customize card content and tags.
 - Include book covers, word audio, and audiobook or TTS sentence audio in your cards.
 
@@ -134,6 +140,8 @@ Hoshi Reader Android builds on this ecosystem:
 ## License
 
 Distributed under the GNU General Public License v3.0. See [LICENSE](LICENSE) for details.
+
+AnkiQuest's additions are AGPL-3.0-or-later; [NOTICE](NOTICE) lists them.
 
 ## Star History
 

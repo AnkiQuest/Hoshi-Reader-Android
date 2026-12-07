@@ -1,0 +1,53 @@
+AnkiQuest changes
+=================
+
+This repository is AnkiQuest's fork of HuangAntimony/Hoshi-Reader-Android,
+licensed under the GNU General Public License, version 3 (see LICENSE).
+Upstream's code keeps that licence and its notices.
+
+AnkiQuest's additions are licensed under the GNU Affero General Public
+License, version 3 or (at your option) any later version
+(AGPL-3.0-or-later): https://www.gnu.org/licenses/agpl-3.0.html.
+
+Section 13 of GPLv3 allows combining GPLv3 code with AGPLv3 code. The
+combined app is therefore distributed under the terms of both: upstream's
+files stay GPL-3.0, and the AGPLv3's section 13 applies to the
+combination.
+
+Files added by AnkiQuest (source files carry
+`SPDX-License-Identifier: AGPL-3.0-or-later`):
+
+- .github/dependabot.yml
+- .github/workflows/ankiquest-ci.yml
+- .github/workflows/ankiquest-zizmor.yml
+- .github/zizmor.yml
+- app/src/main/java/moe/antimony/hoshi/features/anki/AndroidFlashcardApps.kt
+- app/src/main/java/moe/antimony/hoshi/features/anki/AndroidInstalledApps.kt
+- app/src/main/java/moe/antimony/hoshi/features/anki/AnkiClientTrust.kt
+- app/src/main/java/moe/antimony/hoshi/features/anki/ProviderCheck.kt
+- app/src/test/java/moe/antimony/hoshi/features/anki/AnkiClientManifestTest.kt
+- app/src/test/java/moe/antimony/hoshi/features/anki/AnkiClientVerifierTest.kt
+- app/src/test/java/moe/antimony/hoshi/features/anki/ProviderCheckTest.kt
+- flake.lock
+- flake.nix
+
+Upstream files with AnkiQuest changes. The changes are
+AGPL-3.0-or-later; the rest of each file keeps upstream's licence.
+`git log` shows which lines are ours:
+
+- .github/workflows/android-ci.yml
+- .github/workflows/build-release-apks.yml
+- .github/workflows/release-apk.yml
+- README.md
+- README.zh-CN.md
+- app/build.gradle.kts
+- app/src/androidTest/java/moe/antimony/hoshi/ExampleInstrumentedTest.kt
+- app/src/androidTest/java/moe/antimony/hoshi/features/anki/AnkiClientProviderTest.kt
+- app/src/main/AndroidManifest.xml
+- app/src/main/java/moe/antimony/hoshi/features/anki/AndroidAnkiContentApi.kt
+- app/src/main/java/moe/antimony/hoshi/features/anki/AnkiBackend.kt
+- app/src/main/java/moe/antimony/hoshi/features/anki/AnkiDroidClient.kt
+- app/src/main/java/moe/antimony/hoshi/features/anki/AnkiView.kt
+- app/src/main/res/values-zh-rCN/strings.xml
+- app/src/main/res/values/strings.xml
+- app/src/test/java/moe/antimony/hoshi/features/anki/AnkiDroidClientTest.kt
