@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Checks the flake on every pull request and on master, through AnkiQuest/Dev's
+# shared nix-check workflow. The Gradle build, lint and unit tests run in
+# upstream's android-ci.yml: the app needs the hoshidicts submodules, Rust,
+# cargo-ndk, the NDK and CMake, which AnkiQuest/Dev's android-ci.yml does not
+# set up yet.
+name: ankiquest CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces its run; pushes to master and merge
+# queue entries each keep theirs.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Whether anything besides documentation changed; a docs-only change (the
+  # READMEs, docs/) skips the check.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # code-changed lists the pull request's files
+    outputs:
+      code: ${{ steps.changed.outputs.code }}
+    steps:
+      - id: changed
+        uses: AnkiQuest/Dev/.github/actions/code-changed@master
+
+  nix:
+    needs: changes
+    uses: AnkiQuest/Dev/.github/workflows/nix-check.yml@master
+    with:
+      flake-check: true
+      format: "" # flake.nix checks its own formatting
+      skip: ${{ needs.changes.outputs.code != 'true' }}
+      timeout-minutes: 30
