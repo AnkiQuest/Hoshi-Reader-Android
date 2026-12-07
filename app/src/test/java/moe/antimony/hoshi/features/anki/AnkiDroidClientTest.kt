@@ -44,9 +44,11 @@ class AnkiDroidClientTest {
             assertEquals("${client.packageName}.flashcards", client.authority)
             assertEquals("${client.packageName}.permission.READ_WRITE_DATABASE", client.readWritePermission)
             assertEquals(client.packageName, ankiDroidSyncIntentSpec(client.packageName).packageName)
-            assertEquals("com.ichi2.anki.DO_SYNC", ankiDroidSyncIntentSpec(client.packageName).action)
+            assertEquals(ankiSyncAction(client.packageName), ankiDroidSyncIntentSpec(client.packageName).action)
             assertEquals(client.packageName, ankiDroidBrowserIntentSpec("猫", client.packageName).packageName)
         }
         assertEquals("io.github.pedrubik2000.kuma3", AnkiDroidClient.Kuma3.packageName)
+        assertEquals("com.ichi2.anki.DO_SYNC", ankiDroidSyncIntentSpec(AnkiDroidClient.AnkiDroid.packageName).action)
+        assertEquals("org.ankiquest.ankidroid.DO_SYNC", ankiDroidSyncIntentSpec(AnkiDroidClient.AnkiQuest.packageName).action)
     }
 }

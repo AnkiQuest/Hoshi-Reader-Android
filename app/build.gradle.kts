@@ -77,7 +77,9 @@ android {
     }
 
     defaultConfig {
-        applicationId = "moe.antimony.hoshi"
+        // AnkiQuest: its own application ID, so it installs beside upstream's Hoshi Reader.
+        // The Kotlin package and namespace stay moe.antimony.hoshi, as upstream's.
+        applicationId = "org.ankiquest.hoshi"
         minSdk = 26
         targetSdk = 36
         versionCode = 10500
@@ -111,7 +113,7 @@ android {
             val clientId = providers.environmentVariable(key).getOrElse(secrets.getProperty(key, "")).trim()
             buildConfigField("String", "HOSHI_GOOGLE_CLIENT_ID", "\"$clientId\"")
             manifestPlaceholders["googleOAuthRedirectScheme"] = clientId.split('.').reversed().joinToString(".")
-                .ifEmpty { "moe.antimony.hoshi.$name.oauth" }
+                .ifEmpty { "org.ankiquest.hoshi.$name.oauth" }
         }
         debug {
             applicationIdSuffix = ".debug"
