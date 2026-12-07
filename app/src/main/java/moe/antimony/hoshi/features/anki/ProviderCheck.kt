@@ -68,7 +68,11 @@ class ProviderCheck(
         return trust
     }
 
-    /** Checks only that [packageName] is installed and holds [authority], for a client with no known key. */
+    /** Checks [packageName] against the [key] pinned when the user chose it. */
+    fun pinned(packageName: String, authority: String, key: String): ProviderTrust =
+        verify(packageName, authority, setOf(key))
+
+    /** Checks only that [packageName] is installed and holds [authority]: before a pin exists. */
     fun holder(packageName: String, authority: String): ProviderTrust {
         val holder = installed.authorityHolder(authority) ?: return ProviderTrust.NOT_INSTALLED
         if (holder != packageName) {

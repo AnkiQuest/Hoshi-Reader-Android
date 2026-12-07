@@ -72,7 +72,7 @@ This project brings [Hoshi Reader](https://github.com/Manhhao/Hoshi-Reader) to A
 
 ### Anki Card Mining
 
-- Create cards through AnkiDroid or AnkiConnect, with multiple card formats, duplicate checks, and access to existing notes.
+- Create cards through AnkiDroid, kuma3 Anki, AnkiQuest or AnkiConnect, with multiple card formats, duplicate checks, and access to existing notes.
 - Use [Lapis](https://github.com/donkuri/lapis), Kiku, or Senren field presets and customize card content and tags.
 - Include book covers, word audio, and audiobook or TTS sentence audio in your cards.
 

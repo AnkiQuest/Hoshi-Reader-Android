@@ -247,7 +247,7 @@ internal data class AnkiDroidSyncIntentSpec(
 
 internal fun ankiDroidSyncIntentSpec(packageName: String = AnkiDroidClient.AnkiDroid.packageName): AnkiDroidSyncIntentSpec =
     AnkiDroidSyncIntentSpec(
-        action = "com.ichi2.anki.DO_SYNC",
+        action = ankiSyncAction(packageName),
         packageName = packageName,
         categories = setOf(Intent.CATEGORY_DEFAULT),
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or

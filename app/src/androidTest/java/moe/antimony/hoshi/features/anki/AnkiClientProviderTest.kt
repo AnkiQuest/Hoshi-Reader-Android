@@ -42,7 +42,7 @@ class AnkiClientProviderTest {
             assertTrue(api.openNotes("猫"))
             assertTrue(api.sync())
             assertTrue(fixture.intents.all { it.`package` == client.packageName })
-            assertEquals("com.ichi2.anki.DO_SYNC", fixture.intents.last().action)
+            assertEquals(ankiSyncAction(client.packageName), fixture.intents.last().action)
             assertTrue(fixture.provider.requests.isNotEmpty())
             assertTrue(fixture.provider.requests.all { it.authority == client.authority })
         }

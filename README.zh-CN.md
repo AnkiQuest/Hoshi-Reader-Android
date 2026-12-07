@@ -72,7 +72,7 @@ Hoshi Reader Android 是一款面向日语、英语、汉语与韩语沉浸学�
 
 ### Anki 制卡
 
-- 对接 AnkiDroid 和 AnkiConnect，支持多套制卡格式、重复检查和查找已有笔记。
+- 对接 AnkiDroid、kuma3 Anki、AnkiQuest 和 AnkiConnect，支持多套制卡格式、重复检查和查找已有笔记。
 - 内置 [Lapis](https://github.com/donkuri/lapis)、Kiku、Senren 字段预设，可自定义卡片内容和标签。
 - 随卡片导出书籍封面、单词音频，以及有声书或 TTS 的句子音频。
 

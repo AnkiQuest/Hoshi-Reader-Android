@@ -69,7 +69,7 @@ enum class AnkiFetchFailure(
     ),
     Unverified(
         R.string.anki_fetch_unverified,
-        "AnkiDroid could not be verified: it is not signed with a known key, or another app holds its database.",
+        "AnkiDroid could not be verified. Choose it again in the Anki settings if you reinstalled it.",
     ),
 }
 

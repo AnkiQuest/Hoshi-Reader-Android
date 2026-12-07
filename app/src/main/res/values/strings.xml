@@ -689,7 +689,7 @@
     <string name="anki_fetch_model_list_unavailable">Unable to read %1$s note types. Open %1$s and try again.</string>
     <string name="anki_fetch_model_fields_unavailable">Unable to read fields for one or more %1$s note types.</string>
     <string name="anki_fetch_provider_failure">%1$s did not respond while fetching decks and note types. Open %1$s and try again.</string>
-    <string name="anki_fetch_unverified">%1$s could not be verified: it is not signed with a known key, or another app holds its database.</string>
+    <string name="anki_fetch_unverified">%1$s could not be verified: its signing key changed, or another app holds its database. If you reinstalled %1$s, choose it again above.</string>
     <string name="anki_fetch_connect_ankiconnect_failed">Unable to connect to AnkiConnect. Check the URL and try again.</string>
     <string name="anki_fetch_ankiconnect_provider_failure">AnkiConnect did not respond while fetching decks and note types.</string>
     <string name="anki_fetch_no_ankidroid_decks">No %1$s decks were found.</string>

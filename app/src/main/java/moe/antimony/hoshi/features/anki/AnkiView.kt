@@ -154,7 +154,11 @@ fun AnkiView(
                         colors = ListItemDefaults.colors(containerColor = hoshiSurfaces.group),
                         headlineContent = {
                             if (uiState.settings.backendKind == AnkiBackendKind.AnkiDroid) {
-                                AnkiClientSelector(uiState.settings.ankiDroidClient, viewModel::updateAnkiDroidClient)
+                                AnkiClientSelector(uiState.settings.ankiDroidClient) { client ->
+                                    // Choosing a client (again) pins its current signing certificate.
+                                    ankiClientVerifier(context).choose(client)
+                                    viewModel.updateAnkiDroidClient(client)
+                                }
                             } else {
                                 Text("AnkiConnect")
                             }
