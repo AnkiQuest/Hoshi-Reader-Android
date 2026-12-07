@@ -23,6 +23,9 @@ permissions:
 jobs:
   resolve-release:
     name: Resolve release metadata
+    # AnkiQuest: AnkiQuest's fork publishes no upstream releases; every
+    # later job needs this one and is skipped with it.
+    if: github.repository_owner != 'AnkiQuest'
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.release_tag.outputs.tag }}
@@ -63,12 +66,17 @@ jobs:
   release-apk:
     name: Build signed release APKs
     needs: resolve-release
-    uses: ./.github/workflows/build-release-apks.yml
+    uses: ./.github/workflows/build-release-apks.yml # zizmor: ignore[self-repository]
     with:
       ref: ${{ needs.resolve-release.outputs.tag }}
       version_name: ${{ needs.resolve-release.outputs.version_name }}
       version_code: ${{ needs.resolve-release.outputs.version_code }}
-    secrets: inherit
+    secrets:
+      HOSHI_GOOGLE_CLIENT_ID_RELEASE: ${{ secrets.HOSHI_GOOGLE_CLIENT_ID_RELEASE }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
   publish:
     name: Publish release
@@ -77,20 +85,23 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.release-apk.outputs.commit_sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: signed-release-apks
           path: release-assets
 
       - name: Generate release notes from CHANGELOG
         shell: bash
+        env:
+          VERSION_NAME: ${{ needs.resolve-release.outputs.version_name }}
+          RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
         run: |
           set -euo pipefail
-          version_name="${{ needs.resolve-release.outputs.version_name }}"
+          version_name="${VERSION_NAME}"
           changelog="docs/CHANGELOG.md"
 
           changelog_section="$(awk -v v="${version_name}" '
@@ -111,7 +122,7 @@ jobs:
             printf '%s\n' "${changelog_section}" > release_notes.md
           else
             {
-              echo "Release ${{ needs.resolve-release.outputs.tag }}"
+              echo "Release ${RELEASE_TAG}"
               echo
               echo "No matching section found in docs/CHANGELOG.md for ${version_name}."
             } > release_notes.md
@@ -120,10 +131,11 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
-          tag="${{ needs.resolve-release.outputs.tag }}"
+          tag="${RELEASE_TAG}"
           prerelease_flag=()
 
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" \
