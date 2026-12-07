@@ -67,6 +67,10 @@ enum class AnkiFetchFailure(
         R.string.anki_fetch_provider_failure,
         "AnkiDroid did not respond while fetching decks and note types. Open AnkiDroid and try again.",
     ),
+    Unverified(
+        R.string.anki_fetch_unverified,
+        "AnkiDroid could not be verified: it is not signed with a known key, or another app holds its database.",
+    ),
 }
 
 class AnkiFetchException(

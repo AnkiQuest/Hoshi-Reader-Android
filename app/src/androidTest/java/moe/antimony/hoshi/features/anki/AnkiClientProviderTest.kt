@@ -82,7 +82,8 @@ class AnkiClientProviderTest {
             }
             override fun startActivity(intent: Intent) { intents += intent }
         }
-        val api = AndroidAnkiContentApi(context, client) { authority ->
+        // The in-memory providers have no signing certificate to check.
+        val api = AndroidAnkiContentApi(context, client, verifyClient = { ProviderTrust.TRUSTED }) { authority ->
             assertEquals(client.authority, authority)
             providerPackage
         }

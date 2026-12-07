@@ -18,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 class AndroidAnkiContentApi(
     context: Context,
     private val client: AnkiDroidClient = AnkiDroidClient.AnkiDroid,
+    private val verifyClient: (AnkiDroidClient) -> ProviderTrust = ankiClientVerifier(context)::verify,
     private val resolveProviderPackage: (String) -> String? = { authority ->
         context.applicationContext.packageManager.resolveContentProvider(authority, 0)?.packageName
     },
@@ -72,6 +73,7 @@ class AndroidAnkiContentApi(
         checkAllModels: Boolean,
     ): Boolean {
         if (key.isBlank()) return false
+        requireVerified()
         val checksum = ankiFirstFieldChecksum(key)
         if (checksum == 0L) return false
         val scopeDeckIds = ankiDuplicateScopeDeckIds(
@@ -107,6 +109,7 @@ class AndroidAnkiContentApi(
         fields: Array<String>,
         tags: Set<String>,
     ): Long? {
+        requireVerified()
         val values = ContentValues().apply {
             put(FlashCardsContract.Note.MID, modelId)
             put(FlashCardsContract.Note.FLDS, fields.joinToString("\u001f"))
@@ -132,6 +135,7 @@ class AndroidAnkiContentApi(
     }
 
     override fun addMediaFromUri(uriString: String, preferredName: String, mimeType: String): String? {
+        requireVerified()
         val fileUri = Uri.parse(uriString)
         appContext.grantUriPermission(client.packageName, fileUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val values = ContentValues().apply {
@@ -144,11 +148,13 @@ class AndroidAnkiContentApi(
     }
 
     override fun sync(): Boolean {
+        requireVerified()
         appContext.startActivity(ankiDroidSyncIntent(client.packageName))
         return true
     }
 
     override fun openNotes(query: String): Boolean {
+        requireVerified()
         val spec = ankiDroidBrowserIntentSpec(
             query = query,
             packageName = client.packageName,
@@ -167,6 +173,7 @@ class AndroidAnkiContentApi(
 
     private inline fun <T> readAnkiApi(fallbackFailure: AnkiFetchFailure, block: () -> T): T {
         if (!isAvailable()) throw AnkiFetchException(AnkiFetchFailure.ApiUnavailable)
+        requireVerified()
         return try {
             block()
         } catch (error: CancellationException) {
@@ -179,6 +186,15 @@ class AndroidAnkiContentApi(
         } catch (error: Throwable) {
             logAnkiApiFailure("${client.displayName} API request failed.", error)
             throw AnkiFetchException(fallbackFailure, cause = error)
+        }
+    }
+
+    // Every provider call and Intent goes only to a client that passes the signing-key check.
+    private fun requireVerified() {
+        when (verifyClient(client)) {
+            ProviderTrust.TRUSTED -> return
+            ProviderTrust.NOT_INSTALLED -> throw AnkiFetchException(AnkiFetchFailure.ApiUnavailable)
+            ProviderTrust.WRONG_HOLDER, ProviderTrust.UNKNOWN_KEY -> throw AnkiFetchException(AnkiFetchFailure.Unverified)
         }
     }
 
