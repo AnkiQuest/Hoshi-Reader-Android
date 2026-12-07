@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Checks the flake on every pull request and on master, through AnkiQuest/Dev's
+# Checks the flake on every pull request and on master, through AnkiQuest/Infra's
 # shared nix-check workflow. The Gradle build, lint and unit tests run in
 # upstream's android-ci.yml: the app needs the hoshidicts submodules, Rust,
-# cargo-ndk, the NDK and CMake, which AnkiQuest/Dev's android-ci.yml does not
+# cargo-ndk, the NDK and CMake, which AnkiQuest/Infra's android-ci.yml does not
 # set up yet.
 name: ankiquest CI
 
@@ -34,11 +34,11 @@ jobs:
       code: ${{ steps.changed.outputs.code }}
     steps:
       - id: changed
-        uses: AnkiQuest/Dev/.github/actions/code-changed@master
+        uses: AnkiQuest/Infra/.github/actions/code-changed@master
 
   nix:
     needs: changes
-    uses: AnkiQuest/Dev/.github/workflows/nix-check.yml@master
+    uses: AnkiQuest/Infra/.github/workflows/nix-check.yml@master
     with:
       flake-check: true
       format: "" # flake.nix checks its own formatting

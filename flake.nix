@@ -8,7 +8,7 @@
     # The dev shells, formatter and pinned toolchains of every AnkiQuest
     # repository.
     ankiquest-dev = {
-      url = "github:AnkiQuest/Dev";
+      url = "github:AnkiQuest/Infra";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -22,7 +22,7 @@
   in {
     inherit (ankiquest-dev) formatter;
 
-    # AnkiQuest/Dev's android-backend shell: JBR 21, the Android SDK with
+    # AnkiQuest/Infra's android-backend shell: JBR 21, the Android SDK with
     # NDK r29 (the app's ndkVersion), Rust for the Android targets and
     # cargo-ndk, which the app's Rust library needs.
     # Initialise the submodules first: git submodule update --init --recursive third_party/hoshidicts-kotlin-bridge
