@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Checks the flake on every pull request and on master, through AnkiQuest/Infra's
-# shared nix-check workflow. The Gradle build, lint and unit tests run in
-# upstream's android-ci.yml: the app needs the hoshidicts submodules, Rust,
-# cargo-ndk, the NDK and CMake, which AnkiQuest/Infra's android-ci.yml does not
-# set up yet.
+# Builds and tests the app on every pull request and on master, in the flake's
+# dev shell (AnkiQuest/Infra's android-backend shell: the SDK with NDK r29 and
+# CMake, Rust for Android and cargo-ndk), and checks the flake. The jobs are
+# AnkiQuest/Infra's shared android-ci and nix-check workflows.
 name: ankiquest CI
 
 on:
@@ -35,6 +34,15 @@ jobs:
     steps:
       - id: changed
         uses: AnkiQuest/Infra/.github/actions/code-changed@master
+
+  ci:
+    needs: changes
+    uses: AnkiQuest/Infra/.github/workflows/android-ci.yml@master
+    with:
+      jobs: gradle # the nix job below checks the flake; one build is enough
+      shell: nix
+      submodules: third_party/hoshidicts-kotlin-bridge
+      skip: ${{ needs.changes.outputs.code != 'true' }}
 
   nix:
     needs: changes
