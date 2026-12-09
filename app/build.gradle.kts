@@ -12,7 +12,8 @@ val rustProjectDir = file("src/main/rust/hoshiepub")
 val uniffiOutDir = layout.buildDirectory.dir("generated/source/uniffi/main/kotlin").get().asFile
 val rustDebugJniLibsDir = layout.buildDirectory.dir("jniLibs/debug").get().asFile
 val rustReleaseJniLibsDir = layout.buildDirectory.dir("jniLibs/release").get().asFile
-val cargo = System.getenv("HOME") + "/.cargo/bin/cargo"
+// AnkiQuest: rustup's cargo when there is one, else the cargo on PATH (a Nix dev shell).
+val cargo = File(System.getenv("HOME") + "/.cargo/bin/cargo").takeIf { it.isFile }?.path ?: "cargo"
 val androidNdkHome = System.getenv("ANDROID_NDK_HOME") ?: "/opt/homebrew/share/android-ndk"
 val secrets = Properties().apply {
     val secretsFile = rootProject.file("secrets.properties")
@@ -23,6 +24,10 @@ val releaseKeystorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PA
 val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
 val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
 val releaseAbi = providers.gradleProperty("releaseAbi").getOrElse("arm64-v8a")
+val debugAbis = listOf("arm64-v8a", "x86_64")
+// AnkiQuest: -PabiSplits=true builds one debug APK per ABI and a universal one, as
+// AnkiQuest/Infra's android-release workflow publishes them. Splits replace the ABI filters.
+val abiSplits = providers.gradleProperty("abiSplits").orNull == "true"
 require(releaseAbi in listOf("arm64-v8a", "armeabi-v7a", "x86_64"))
 val releaseVersionName = providers.gradleProperty("releaseVersionName").orNull
 val releaseVersionCode = providers.gradleProperty("releaseVersionCode").orNull?.toIntOrNull()
@@ -118,16 +123,20 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             manifestPlaceholders["appLabel"] = "Hoshi Debug"
-            ndk {
-                abiFilters += listOf("arm64-v8a", "x86_64")
+            if (!abiSplits) {
+                ndk {
+                    abiFilters += debugAbis
+                }
             }
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             manifestPlaceholders["appLabel"] = "Hoshi Reader"
-            ndk {
-                abiFilters += listOf(releaseAbi)
+            if (!abiSplits) {
+                ndk {
+                    abiFilters += listOf(releaseAbi)
+                }
             }
             if (isReleaseSigningConfigured) {
                 signingConfig = signingConfigs.getByName("release")
@@ -157,6 +166,14 @@ android {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "3.31.6"
+        }
+    }
+    splits {
+        abi {
+            isEnable = abiSplits
+            reset()
+            include(*debugAbis.toTypedArray())
+            isUniversalApk = true
         }
     }
     sourceSets["main"].java.directories.add(uniffiOutDir.absolutePath)
@@ -276,18 +293,12 @@ val buildRustAndroidDebug by tasks.registering(Exec::class) {
     )
     inputs.dir(rustProjectDir.resolve("src"))
     inputs.property("androidNdkHome", androidNdkHome)
-    outputs.files(
-        rustDebugJniLibsDir.resolve("arm64-v8a/libhoshiepub.so"),
-        rustDebugJniLibsDir.resolve("x86_64/libhoshiepub.so"),
-    )
+    outputs.files(debugAbis.map { rustDebugJniLibsDir.resolve("$it/libhoshiepub.so") })
 
     commandLine(
         cargo,
         "ndk",
-        "-t",
-        "arm64-v8a",
-        "-t",
-        "x86_64",
+        *debugAbis.flatMap { listOf("-t", it) }.toTypedArray(),
         "-o",
         rustDebugJniLibsDir.absolutePath,
         "build",
