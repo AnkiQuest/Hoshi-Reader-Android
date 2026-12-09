@@ -35,7 +35,7 @@ Names without an extension are searchable types, not necessarily filenames.
 | Dictionary UI, updates | `features/dictionary/`, `DictionaryMutationCoordinator` | Retained search session, profile configuration and serialized mutations |
 | Lookup submission history | `features/dictionary/DictionaryLookupHistoryRepository.kt` | Global persistent original submissions from Dictionary and external lookup entry points |
 | Word audio | `features/audio/LocalAudioRepository.kt`, `LocalAudioSettingsViewModel.kt`, `LocalAudioNativeDatabase.kt`, `features/audio/RemoteWordAudioRepository.kt`, `AudioRequestHandler` | Copy/link binding, reusable read-only SQLite session and ordered candidates shared by playback and Anki |
-| Anki cards and media | `features/anki/AnkiRepository.kt`, `features/anki/AnkiBackend.kt` | Backend selection, formats, duplicate checks and export |
+| Anki cards and media | `features/anki/AnkiRepository.kt`, `features/anki/AnkiBackend.kt` | Backend selection, formats, duplicate checks, export and the durable AnkiConnect queue |
 | Hoshi/TTU Drive sync | `features/sync/GoogleDriveSyncManager.kt`, `features/sync/GoogleDriveSyncHandler.kt`, `features/sync/GoogleDriveFileTransfer.kt`, `features/sync/TtuSyncManager.kt`, `SyncStorage` | Provider protocols, state merge and background synchronization |
 | Backup, cleanup, cover publishing | `features/backup/`, `features/storage/`, `features/wallpaper/` | Repository-owned archive/cleanup operations and platform output targets |
 | Reading media cards | `features/playback/ReadingMediaMetadata.kt`, `ReadingMediaArtworkRepository`, `ReadingMediaArtwork` | Shared title/sentence metadata and playback-owned artwork loading through the book-cover thumbnail store |
@@ -53,6 +53,11 @@ Names without an extension are searchable types, not necessarily filenames.
 
 - One Android `app` module; Compose/Material 3 UI, Hilt DI, coroutine/Flow state.
   Remaining Compose orchestration is tracked in ARCHITECTURE_REFACTORING.
+- Release builds merge app rules from `app/src/release/baselineProfiles/` with
+  dependency Baseline Profiles. `core-baseline-prof.txt` marks cold launch and
+  initial shelf loading as startup paths, then targets EPUB opening, reader
+  navigation and dictionary lookup after startup. `baseline-prof.txt` covers
+  opening the reader's shortcut menu and its six panels.
 - New dependencies use constructor injection and Hilt modules/qualifiers;
   ViewModels use `@HiltViewModel`, immutable `StateFlow` state and state down /
   events up. `HoshiUiDependencies` resolves the Hilt graph lazily for Compose.
@@ -113,6 +118,12 @@ Names without an extension are searchable types, not necessarily filenames.
 - The edge-to-edge `MainActivity` requests `adjustResize` for keyboard insets.
   Settings content that resizes for the keyboard applies `imePadding()` after
   consuming any scaffold padding it already applied.
+- `hoshiContentKeyboardOptions` supplies profile language hints to the IME for
+  content searches, book titles, series names and shelf names. Dictionary and
+  Books use the effective profile. Reader search uses the profile activated for
+  the open book. The custom pronunciation editor uses the language in the
+  loaded TTS settings. Fields for technical values or app-wide settings use
+  their own input options.
 - App-authored visible text uses resources in both `values/strings.xml` and
   `values-zh-rCN/strings.xml`, following [TRANSLATING.md](TRANSLATING.md).
   Compose uses `stringResource`/`pluralStringResource`;
@@ -128,6 +139,18 @@ Names without an extension are searchable types, not necessarily filenames.
   adopt the language on normal generation/update without restarting playback;
   cached session buttons refresh when regenerated. Existing download requests
   and historical diagnostics retain their original text.
+- `ui/HoshiChoiceButtonGroup.kt` owns connected single-choice buttons, including
+  the outline and disabled selection colors in E-ink mode. `ui/HoshiTabRow.kt`
+  owns primary text tabs for content views and statistics ranges. Reader panels
+  attach a pager to their primary tabs. The audiobook Resources page uses fixed
+  secondary tabs for its matching methods so horizontal swipes stay with that pager.
+- `ui/HoshiContainers.kt` owns the expressive outlined button and the labeled
+  tonal add button used in list headers, including their E-ink outlines.
+- `ui/HoshiVerticalMenu.kt` owns anchored vertical menus, group and item shapes,
+  cascading submenus, and the E-ink palette and motion. Feature owners supply
+  the selected value, enabled actions, grouping and callbacks. Use standard
+  groups for commands and reserve vibrant groups for persistent choices. Book and shelf
+  previews embed the same groups in their existing gesture-owned popup.
 - New/replacement icons use Material Icons, Material vector assets or established
   brand assets.
 - `ReorderableLazyColumn` and `ReorderableLazyGrid` share drag input and the lifted
@@ -258,8 +281,10 @@ Validation guidance and failure injection methods are in
   The picker, cards and search use the same nonempty catalog groups. Removing a series clears
   its definition and name and sets its current members and archived explicit assignments to no series.
   Reassigning the last member of a manual series retires its ID when no archived assignment still uses it.
-  The per-book volume override remains in
-  local metadata (null for automatic, empty for no label). Archive and restore preserve the book’s
+  Volume label editing uses the current keyboard language. Custom labels retain
+  their entered text after trimming, and numeric ordering folds full-width digits.
+  The per-book volume override remains in local metadata (null for automatic,
+  empty for no label). Archive and restore preserve the book’s
   membership key and volume override. Android book backups include the series library alongside the books.
   These fields are local to Android. Series edits publish the committed volume or series library to
   the loaded bookshelf. A full load resolves series on the calculation dispatcher alongside sidecar reads
@@ -541,7 +566,11 @@ and copying an asset snapshot creates independent template caches.
   from the window size while hidden, before any whole-book layout. Both modes
   preload the selected reader-owned font face during DOM preparation. Paginated
   documents await font and image readiness before measuring cross-column fragments
-  and building character indexes. Image counts must settle before cues/highlights and
+  and building character indexes. In ordinary vertical pagination, a paragraph
+  containing only one block illustration has no default block margins. The
+  visible reader and hidden measurement honor publisher and user margins and
+  fit the illustration within the remaining page width before measuring pages.
+  Image counts must settle before cues/highlights and
   position restore so media holds use the correct counts. Unknown counts preserve
   ordinary holds. No counts request blocks structural DOM preparation.
   A fresh paginated document restores saved highlights, installs any supplied narration
@@ -586,7 +615,9 @@ and copying an asset snapshot creates independent template caches.
   and batch adjacent single-BMP Japanese text nodes only when their rectangles
   map unambiguously within one page, falling back to individual reads otherwise.
   Page boundaries binary-search UTF-16 code-point boundaries and count intervening
-  prefixes once in bounded, yieldable chunks; ruby stabilization remains intact.
+  prefixes once in bounded, yieldable chunks. The shared ruby-adjacent text
+  workaround splits vertical text on older or unrecognized WebView engines.
+  Chromium WebView 158 and later skip the split.
   An overflowing suffix containing
   only uncounted punctuation/whitespace must not claim the next page's text start.
 - Inline narration cue spans reserve their paint boxes with a transparent outline
@@ -644,6 +675,76 @@ and copying an asset snapshot creates independent template caches.
   at chapter boundaries); actual page callbacks are scoped to the restore epoch.
   `ReaderPageBridge` checks both the loaded and expected document tokens, including
   while chapter cues delay the next load and the old document remains attached.
+- The profile's Appearance → Progress tab controls whether `ReaderScrubber`
+  is shown independently of the progress labels. The scrubber previews
+  book-relative character targets using TOC anchor labels and the available
+  page index. A TOC link to a textless chapter opener labels the following
+  text until the next TOC boundary.
+  Position zero can resolve to a cover entry that shares its character offset
+  with the first text chapter. While the scrubber is expanded, the bottom chrome
+  hides its playback controls and live progress. Top progress continues to show
+  the current reading position. The preview uses its measured width to place its caret at
+  the fill endpoint during the track's layout pass. The gesture owns its unpublished
+  target until release. `ReaderWebView` validates the origin and restore epoch,
+  then routes the changed target through the same history and bookmark path
+  as Go To. Accepted manual movement clears the forward branch of jump history.
+  `ContinuousScrollTouchListener` latches a pan across movement samples until the
+  next touch, leaving native scrolling to the WebView.
+- Reader chrome honors the profile's top/bottom progress position in and out of
+  focus mode. Always-visible top progress reserves the space needed by the single
+  focus label in both modes. Ordinary bottom chrome stacks book and chapter
+  progress below the scrubber and anchors the menu above the entire control row.
+  The statistics display settings reserve a row before session data arrives.
+  The side buttons anchor to the bottom of the controls independently of the
+  text height. The reader's back button matches its closed menu toggle in size
+  and appearance. Material staggers its standard FAB menu items above the toggle.
+  Books and Reader share their FAB components in `HoshiFabMenu.kt`.
+  Books uses the app's primary container for its closed toggle and items and primary
+  for its open toggle. The reader scopes those roles to the effective paper and
+  text colors, including custom palettes, independently of the active light/dark slot.
+  In E-Ink these use an outlined page surface and a solid inverse toggle.
+  In focus mode, pinned bottom progress occupies one line in the safe area.
+  These overlays preserve the WebView size and pagination when changing focus.
+  While ordinary chrome is visible outside E-ink mode, the WebView covers
+  the page edges with the reader's background color. Compose derives the
+  backdrop depths from the chrome layout and stable system insets. A wide blur
+  near each edge tapers off within a finer blur under the paper tint. Both
+  effects end inside the edge overlay, leaving the center sharp.
+  Document setup and same-document restores stage the backdrop before the
+  first visible frame. When leaving focus mode on a visible page, Compose
+  presents ordinary chrome after WebView reports the backdrop ready to draw.
+  Focus mode keeps the backdrop geometry and makes it transparent. This paint
+  effect leaves content geometry, native touch handling and lookup layers intact.
+- `ReaderFabMenu` removes its items on destination selection and lets Material animate manual menu dismissal.
+- `ReaderBottomPanel` hosts the reader menu destinations in Material modal sheets.
+  Contents uses only the expanded height across all its tabs. Other reader panels
+  open at half height and expand before scrolling. Material handles downward drags
+  and flings after the content reaches its start. Horizontal controls get first
+  use of sideways drags. The panel consumes unclaimed sideways drags before
+  Material can turn their vertical movement into a sheet drag.
+  Theme, Appearance, Sasayaki and TTS share form composables with the corresponding
+  Settings routes. Each host supplies its own navigation and the existing settings owners
+  apply changes. Book-specific media, matching and transport actions belong to the reader.
+  The Advanced TTS route hosts the same `TtsTabbedPanel` as the reader, with the
+  global enable switch above it. The Settings host shows the tabs once TTS is enabled.
+  Sheet height controls how much content is visible. Forms use the same layout at
+  every height and start with their tabs, content, or playback controls.
+  Contents, Appearance, Sasayaki and TTS use `ReaderSheetTabPager` for tab taps and
+  horizontal swipes. The strip follows the current page, and each page owns its vertical
+  scroll position. Contents and Sasayaki report the settled tab to the reader. The
+  Search page requests input focus when selected.
+  `ReaderSheetTabPager` confines swipe navigation to its page content. Inside a page,
+  `ReaderSheetSlider` gives track drags to the pager or list, handles track taps on
+  release and gives thumb drags to Material. Outside the pager it uses the standard
+  Material slider. The fixed audiobook timeline accepts drags across the whole track.
+  `ReaderAudioPanelLayout` places the fixed player beside the tabs in wide windows.
+  Contents and Audiobook share `ReaderChapterListRow`. Each caller supplies its own
+  chapter selection, jump action and position label (book progress or audio start time).
+  The sheet window allows the moving sheet and reader to draw behind the system
+  navigation bar and forwards page and volume keys to the active reader handler.
+  E-ink outlines enclose the handle's top safe-area padding, which still
+  shrinks as Material moves the sheet below the status bar.
+  Audiobook imports lock sheet dismissal while their result is pending.
 - `ReaderPageCounter` reads the layout cache as soon as the viewport and layout
   are known, only in Pages and paginated modes; cache hits publish page progress
   before visible document restore. Only a cache miss waits for reader readiness
@@ -716,6 +817,8 @@ and copying an asset snapshot creates independent template caches.
   queries the cached boundaries so page turns and statistics ticks do not rebuild
   the directory index. `EpubTocHrefIndex` indexes full paths and slash-delimited
   suffixes once, retaining the first spine match in either suffix direction.
+  The Contents sheet reuses `EpubBook.contentsEntries` in directory order and
+  selects the last entry starting at or before the current reading position.
   A copied or reparsed book owns fresh caches.
 - `EpubBook.imageReferenceCounts` lazily caches original image references across
   distinct linear, non-navigation spine documents for that book snapshot; first
@@ -759,14 +862,35 @@ and copying an asset snapshot creates independent template caches.
   Reduced-motion scrolling sets `touch-action: none` on the popup root and its
   embedding iframe; ordinary scrolling keeps `pan-y`. Theme-only changes preserve
   popup DOM/history.
+- Popup entry requests use the current result key in addition to the frame ID.
+  A term redirect prepares a result set with its first entry and publishes it
+  after the iframe commits that key. Back and Forward report the iframe's
+  resulting history counts. A Dictionary root lookup memoizes entry JSON on
+  demand and reuses its result key and first entry across geometry and theme updates.
+- `DictionarySearchSession` releases the WebView whose renderer exited.
+  It rebuilds the active host from the latest accepted root lookup and its
+  source offset, clearing browser history and child popups. A hidden tab
+  defers WebView creation until reentry.
 - Reader popup mining resolves word audio in the popup and starts in the reader
   scope once Android receives the request. Dismissal drops its reply without
   cancelling the job. Sentence audio is prepared independently for each request.
   Sasayaki clips use request-owned temporary files released after mining.
 - Anki word audio is loaded before the repository's write lock. HTTP downloads
   have four-second connection and read timeouts, a 15-second total timeout,
-  and follow the caller's cancellation. The lock covers shared media writes,
-  uploads and note creation. Optional synchronization runs after release.
+  and follow the caller's cancellation. The direct Android client lock covers
+  shared media writes and note creation. Optional synchronization runs after release.
+- AnkiConnect mines from cached catalog metadata and one profile settings snapshot.
+  `AnkiConnectQueue` publishes each note and its referenced media atomically in
+  the app's private no-backup directory. Its destination is the profile ID and
+  validated endpoint fingerprint. API keys come from current settings. Changing
+  backend or address invalidates catalog bindings and leaves queued destinations intact.
+- `AnkiQueueLifecycle` drives one serialized `AnkiRepository` sender while the
+  process is foregrounded. The sender rechecks the destination before each
+  upload and add, commits confirmed sends and explicit duplicates locally,
+  and retains media when a note is rejected or its outcome is unknown. An
+  unconfirmed add is retried in a later pass. Popup duplicate results merge the
+  pending and remote checks, and browsing is offered only for remote matches.
+  AnkiConnect settings and its queue have separate Settings-stack routes under Anki.
 - `DictionarySearchSession` retains search/popup navigation history across tabs.
   Successful book opening resets it before book-profile activation; failed opening
   leaves it. The shared search field’s inner clear action refocuses the input and preserves

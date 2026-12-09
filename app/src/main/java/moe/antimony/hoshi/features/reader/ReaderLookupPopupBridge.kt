@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.serialization.Serializable
@@ -18,6 +20,8 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import moe.antimony.hoshi.features.audio.AudioPlaybackMode
+import moe.antimony.hoshi.features.anki.AnkiDuplicateState
+import moe.antimony.hoshi.features.anki.AnkiViewModel
 import moe.antimony.hoshi.features.audio.AudioRequestHandler
 import moe.antimony.hoshi.features.dictionary.DictionaryImageRequestHandler
 import moe.antimony.hoshi.features.dictionary.LookupPopupAssets
@@ -27,6 +31,7 @@ import moe.antimony.hoshi.features.dictionary.LookupPopupLayout
 import moe.antimony.hoshi.features.dictionary.popupSelectionOffsetY
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 @Serializable
 internal data class ReaderLookupPopupViewport(
@@ -147,7 +152,7 @@ internal data class ReaderLookupPopupFramePayload(
             val actionBarVisible = state.popupActionBar || backCount > 0 || forwardCount > 0
             val hasSasayakiCue = popup.sasayakiCue != null
             val initialEntryJson = if (includeInitialEntryJson && entriesCount > 0) {
-                state.results.firstOrNull()?.let(LookupPopupHtml::entryJsonString)
+                popup.entryJson(0)
             } else {
                 null
             }
@@ -182,6 +187,7 @@ internal data class ReaderLookupPopupFramePayload(
                     hasSasayakiCue = hasSasayakiCue,
                 ),
                 iframeUrl = iframeUrl,
+                contentKey = popup.resultKey,
                 sourceText = sourceText,
             )
         }
@@ -266,12 +272,20 @@ internal sealed class ReaderLookupPopupBridgeMessage {
         override val popupId: String,
         override val messageId: String?,
         val query: String,
+        val resultKey: String,
+    ) : ReaderLookupPopupBridgeMessage()
+
+    data class LookupRedirectCommitted(
+        override val popupId: String,
+        override val messageId: String?,
+        val resultKey: String,
     ) : ReaderLookupPopupBridgeMessage()
 
     data class SourceHistoryRestored(
         override val popupId: String,
         override val messageId: String?,
         val sentenceOffset: Int?,
+        val resultKey: String,
     ) : ReaderLookupPopupBridgeMessage()
 
     data class KanjiRedirect(
@@ -283,12 +297,14 @@ internal sealed class ReaderLookupPopupBridgeMessage {
     data class KanjiRedirectCommitted(
         override val popupId: String,
         override val messageId: String?,
+        val resultKey: String,
     ) : ReaderLookupPopupBridgeMessage()
 
     data class GetEntry(
         override val popupId: String,
         override val messageId: String?,
         val index: Int,
+        val resultKey: String,
     ) : ReaderLookupPopupBridgeMessage()
 
     data class ContentReady(
@@ -308,14 +324,11 @@ internal sealed class ReaderLookupPopupBridgeMessage {
         val scrollTop: Double,
     ) : ReaderLookupPopupBridgeMessage()
 
-    data class NavigateBack(
+    data class HistoryNavigated(
         override val popupId: String,
         override val messageId: String?,
-    ) : ReaderLookupPopupBridgeMessage()
-
-    data class NavigateForward(
-        override val popupId: String,
-        override val messageId: String?,
+        val resultKey: String,
+        val counts: ReaderPopupHistoryCounts,
     ) : ReaderLookupPopupBridgeMessage()
 
     data class TtsReplaySentence(override val popupId: String, override val messageId: String?) : ReaderLookupPopupBridgeMessage()
@@ -390,16 +403,25 @@ internal sealed class ReaderLookupPopupBridgeMessage {
                         valuesByHandlebar = body.obj("values")?.stringMap() ?: return null,
                     )
                 }
-                "lookupRedirect" -> LookupRedirect(
+                "lookupRedirect" -> {
+                    val body = payload.obj("body") ?: return null
+                    LookupRedirect(
+                        popupId = popupId,
+                        messageId = messageId ?: return null,
+                        query = body.string("query") ?: return null,
+                        resultKey = body.string("resultKey") ?: return null,
+                    )
+                }
+                "lookupRedirectCommitted" -> LookupRedirectCommitted(
                     popupId = popupId,
-                    messageId = messageId ?: return null,
-                    query = payload.string("body") ?: return null,
+                    messageId = messageId,
+                    resultKey = payload.string("body") ?: return null,
                 )
                 "sourceHistoryRestored" -> {
                     val body = payload.obj("body") ?: return null
                     val offset = if (body["sentenceOffset"] is JsonNull) null else
                         body.int("sentenceOffset")?.takeIf { it >= 0 } ?: return null
-                    SourceHistoryRestored(popupId, messageId, offset)
+                    SourceHistoryRestored(popupId, messageId, offset, body.string("resultKey") ?: return null)
                 }
                 "kanjiRedirect" -> KanjiRedirect(
                     popupId = popupId,
@@ -409,12 +431,17 @@ internal sealed class ReaderLookupPopupBridgeMessage {
                 "kanjiRedirectCommitted" -> KanjiRedirectCommitted(
                     popupId = popupId,
                     messageId = messageId,
+                    resultKey = payload.string("body") ?: return null,
                 )
-                "getEntry" -> GetEntry(
-                    popupId = popupId,
-                    messageId = messageId ?: return null,
-                    index = payload.int("body")?.takeIf { it >= 0 } ?: return null,
-                )
+                "getEntry" -> {
+                    val body = payload.obj("body") ?: return null
+                    GetEntry(
+                        popupId = popupId,
+                        messageId = messageId ?: return null,
+                        index = body.int("index")?.takeIf { it >= 0 } ?: return null,
+                        resultKey = body.string("resultKey") ?: return null,
+                    )
+                }
                 "contentReady" -> ContentReady(popupId, messageId)
                 "popupScrolled" -> PopupScrolled(popupId, messageId)
                 "scrollState" -> {
@@ -426,8 +453,12 @@ internal sealed class ReaderLookupPopupBridgeMessage {
                         scrollTop = body.double("scrollTop") ?: return null,
                     )
                 }
-                "navigateBack" -> NavigateBack(popupId, messageId)
-                "navigateForward" -> NavigateForward(popupId, messageId)
+                "historyNavigated" -> {
+                    val body = payload.obj("body") ?: return null
+                    val back = body.int("backCount")?.takeIf { it >= 0 } ?: return null
+                    val forward = body.int("forwardCount")?.takeIf { it >= 0 } ?: return null
+                    HistoryNavigated(popupId, messageId, body.string("resultKey") ?: return null, ReaderPopupHistoryCounts(back, forward))
+                }
                 "ttsReplaySentence" -> TtsReplaySentence(popupId, messageId)
                 "ttsTogglePlayback" -> TtsTogglePlayback(popupId, messageId)
                 "ttsPlayForward" -> TtsPlayForward(popupId, messageId)
@@ -485,9 +516,23 @@ private fun JsonObject.stringMap(): Map<String, String> = entries.mapNotNull { (
 }.toMap()
 
 private val readerPopupJson = Json { encodeDefaults = true }
+private val lookupResultSequence = AtomicLong()
 
-internal fun readerPopupBooleanMapJson(values: Map<String, Boolean>): String =
+internal fun nextLookupPopupResultKey(): String = lookupResultSequence.incrementAndGet().toString()
+
+internal fun readerPopupAnkiDuplicatesJson(values: Map<String, AnkiDuplicateState>): String =
     readerPopupJson.encodeToString(values)
+
+@Composable
+internal fun RefreshAnkiPopupDuplicates(webView: WebView?, viewModel: AnkiViewModel, enabled: Boolean) {
+    LaunchedEffect(webView, viewModel, enabled) {
+        if (webView != null && enabled) {
+            viewModel.popupDuplicateChanges().collect {
+                webView.evaluateJavascript("window.hoshiReaderPopupHost?.refreshAnkiDuplicates()", null)
+            }
+        }
+    }
+}
 
 private const val PopupIframeUrl = "https://appassets.androidplatform.net/popup/iframe.html"
 
@@ -500,7 +545,40 @@ internal class ReaderLookupPopupBridgeCallbacks(
 
 internal class ReaderLookupPopupBridgeCallbackHolder(
     var callbacks: ReaderLookupPopupBridgeCallbacks = ReaderLookupPopupBridgeCallbacks(),
-)
+) {
+    private class PendingLookupRedirect(
+        val resultKey: String,
+        val apply: () -> Unit,
+    )
+
+    private val pendingLookupRedirects = mutableMapOf<String, PendingLookupRedirect>()
+
+    fun prepareLookupRedirect(
+        request: ReaderLookupPopupBridgeMessage.LookupRedirect,
+        count: Int,
+        firstEntryJson: String?,
+        resultKey: String?,
+        apply: () -> Unit,
+    ): String {
+        pendingLookupRedirects.remove(request.popupId)
+        if (count == 0 || firstEntryJson == null || resultKey == null) return "null"
+        pendingLookupRedirects[request.popupId] = PendingLookupRedirect(resultKey, apply)
+        return """{"count":$count,"firstEntry":$firstEntryJson,"resultKey":${JsonPrimitive(resultKey)}}"""
+    }
+
+    fun commitLookupRedirect(message: ReaderLookupPopupBridgeMessage.LookupRedirectCommitted) {
+        val pending = pendingLookupRedirects[message.popupId] ?: return
+        if (pending.resultKey != message.resultKey) return
+        pendingLookupRedirects.remove(message.popupId)
+        pending.apply()
+    }
+
+    fun discardLookupRedirectsExcept(popupIds: Set<String>) {
+        pendingLookupRedirects.keys.retainAll(popupIds)
+    }
+
+    fun discardLookupRedirect() = pendingLookupRedirects.clear()
+}
 
 internal object ReaderLookupPopupWebBridge {
     private fun isSupported(): Boolean =
