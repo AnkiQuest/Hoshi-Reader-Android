@@ -25,9 +25,13 @@ val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
 val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
 val releaseAbi = providers.gradleProperty("releaseAbi").getOrElse("arm64-v8a")
 val debugAbis = listOf("arm64-v8a", "x86_64")
-// AnkiQuest: -PabiSplits=true builds one debug APK per ABI and a universal one, as
+// AnkiQuest: -PabiSplits=true builds one APK per ABI and a universal one, as
 // AnkiQuest/Infra's android-release workflow publishes them. Splits replace the ABI filters.
 val abiSplits = providers.gradleProperty("abiSplits").orNull == "true"
+val splitAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+// The ABIs each build's Rust library is built for: every split, or the build's own ABIs.
+val debugRustAbis = if (abiSplits) splitAbis else debugAbis
+val releaseAbis = if (abiSplits) splitAbis else listOf(releaseAbi)
 require(releaseAbi in listOf("arm64-v8a", "armeabi-v7a", "x86_64"))
 val releaseVersionName = providers.gradleProperty("releaseVersionName").orNull
 val releaseVersionCode = providers.gradleProperty("releaseVersionCode").orNull?.toIntOrNull()
@@ -172,7 +176,7 @@ android {
         abi {
             isEnable = abiSplits
             reset()
-            include(*debugAbis.toTypedArray())
+            include(*splitAbis.toTypedArray())
             isUniversalApk = true
         }
     }
@@ -293,12 +297,13 @@ val buildRustAndroidDebug by tasks.registering(Exec::class) {
     )
     inputs.dir(rustProjectDir.resolve("src"))
     inputs.property("androidNdkHome", androidNdkHome)
-    outputs.files(debugAbis.map { rustDebugJniLibsDir.resolve("$it/libhoshiepub.so") })
+    inputs.property("debugRustAbis", debugRustAbis)
+    outputs.files(debugRustAbis.map { rustDebugJniLibsDir.resolve("$it/libhoshiepub.so") })
 
     commandLine(
         cargo,
         "ndk",
-        *debugAbis.flatMap { listOf("-t", it) }.toTypedArray(),
+        *debugRustAbis.flatMap { listOf("-t", it) }.toTypedArray(),
         "-o",
         rustDebugJniLibsDir.absolutePath,
         "build",
@@ -316,14 +321,13 @@ val buildRustAndroidRelease by tasks.registering(Exec::class) {
     )
     inputs.dir(rustProjectDir.resolve("src"))
     inputs.property("androidNdkHome", androidNdkHome)
-    inputs.property("releaseAbi", releaseAbi)
-    outputs.file(rustReleaseJniLibsDir.resolve("$releaseAbi/libhoshiepub.so"))
+    inputs.property("releaseAbis", releaseAbis)
+    outputs.files(releaseAbis.map { rustReleaseJniLibsDir.resolve("$it/libhoshiepub.so") })
 
     commandLine(
         cargo,
         "ndk",
-        "-t",
-        releaseAbi,
+        *releaseAbis.flatMap { listOf("-t", it) }.toTypedArray(),
         "-o",
         rustReleaseJniLibsDir.absolutePath,
         "build",
