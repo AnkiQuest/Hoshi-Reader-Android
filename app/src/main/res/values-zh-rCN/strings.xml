@@ -699,6 +699,7 @@
     <string name="anki_fetch_model_list_unavailable">无法读取 %1$s 笔记类型。请打开 %1$s 后重试。</string>
     <string name="anki_fetch_model_fields_unavailable">无法读取一个或多个 %1$s 笔记类型的字段。</string>
     <string name="anki_fetch_provider_failure">获取牌组和笔记类型时 %1$s 无响应。请打开 %1$s 后重试。</string>
+    <string name="anki_fetch_unverified">无法验证 %1$s：它的签名密钥已更改，或其他应用占用了它的数据库。如果你重新安装了 %1$s，请在上方重新选择它。</string>
     <string name="anki_fetch_connect_ankiconnect_failed">无法连接 AnkiConnect。请检查 URL 后重试。</string>
     <string name="anki_fetch_ankiconnect_provider_failure">获取牌组和笔记类型时 AnkiConnect 无响应。</string>
     <string name="anki_fetch_no_ankidroid_decks">未找到 %1$s 牌组。</string>

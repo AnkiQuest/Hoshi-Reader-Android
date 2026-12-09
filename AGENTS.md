@@ -247,7 +247,7 @@ AnkiQuest/Hoshi-Reader-Android is a fork of [HuangAntimony/Hoshi-Reader-Android]
 
 ## Upstream guidance
 
-[HuangAntimony/Hoshi-Reader-Android](https://github.com/HuangAntimony/Hoshi-Reader-Android)'s own instructions, kept verbatim. The rules above override them; where they don't, they apply to upstream's code. AnkiQuest-Sync copies them from the upstream commit `master` last merged; don't edit them here.
+[HuangAntimony/Hoshi-Reader-Android](https://github.com/HuangAntimony/Hoshi-Reader-Android)'s own instructions, kept verbatim. The rules above override them; where they don't, they apply to upstream's code. AnkiQuest/Infra copies them from the upstream commit `master` last merged; don't edit them here.
 
 <!-- HuangAntimony/Hoshi-Reader-Android: AGENTS.md -->
 
