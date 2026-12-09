@@ -9,9 +9,11 @@
 # Hoshi Reader Android
 
 ![Platform](https://img.shields.io/badge/platform-Android-lightgrey)
+[![CI](https://github.com/AnkiQuest/Hoshi-Reader-Android/actions/workflows/ankiquest-ci.yml/badge.svg?branch=master)](https://github.com/AnkiQuest/Hoshi-Reader-Android/actions/workflows/ankiquest-ci.yml?query=branch%3Amaster)
+[![Nightly](https://github.com/AnkiQuest/Hoshi-Reader-Android/actions/workflows/nightly.yml/badge.svg?branch=master)](https://github.com/AnkiQuest/Hoshi-Reader-Android/actions/workflows/nightly.yml?query=branch%3Amaster)
 ![License](https://img.shields.io/badge/license-GPLv3-blue)
-[![Download](https://img.shields.io/github/downloads/HuangAntimony/Hoshi-Reader-Android/total?label=download)](https://github.com/HuangAntimony/Hoshi-Reader-Android/releases)
-[![Latest download](https://img.shields.io/github/downloads/HuangAntimony/Hoshi-Reader-Android/latest/total?label=latest%20download)](https://github.com/HuangAntimony/Hoshi-Reader-Android/releases/latest)
+[![Download](https://img.shields.io/github/downloads/AnkiQuest/Hoshi-Reader-Android/total?label=download)](https://github.com/AnkiQuest/Hoshi-Reader-Android/releases)
+[![Latest download](https://img.shields.io/github/downloads/AnkiQuest/Hoshi-Reader-Android/nightly/total?label=nightly%20download)](https://github.com/AnkiQuest/Hoshi-Reader-Android/releases/tag/nightly)
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -101,7 +103,7 @@ This project brings [Hoshi Reader](https://github.com/Manhhao/Hoshi-Reader) to A
 
 ## Download Hoshi Reader Android APK
 
-Download the latest Hoshi Reader Android APK from [GitHub Releases](https://github.com/HuangAntimony/Hoshi-Reader-Android/releases/latest).
+Download the latest Hoshi Reader Android APK from [GitHub Releases](https://github.com/AnkiQuest/Hoshi-Reader-Android/releases/tag/nightly).
 
 Hoshi Reader Android requires Android 8.0 or later.
 
@@ -149,8 +151,8 @@ If Hoshi Reader Android helps your reading workflow, please consider giving the 
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=HuangAntimony/Hoshi-Reader-Android&type=date&theme=dark&legend=top-left" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=HuangAntimony/Hoshi-Reader-Android&type=date&legend=top-left" />
-    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=HuangAntimony/Hoshi-Reader-Android&type=date&legend=top-left" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=AnkiQuest/Hoshi-Reader-Android&type=date&theme=dark&legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=AnkiQuest/Hoshi-Reader-Android&type=date&legend=top-left" />
+    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=AnkiQuest/Hoshi-Reader-Android&type=date&legend=top-left" />
   </picture>
 </p>
