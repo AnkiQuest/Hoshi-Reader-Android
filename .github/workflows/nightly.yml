@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Builds debug APKs on every push to master, one per ABI and a universal one,
+# and publishes them as the "nightly" pre-release, replacing the previous one.
+# The newest builds are always at
+#   https://github.com/AnkiQuest/Hoshi-Reader-Android/releases/download/nightly/AnkiQuest-Hoshi-nightly-<abi>.apk
+# for arm64-v8a, x86_64 and universal, the ABIs the debug build makes.
+# The job is AnkiQuest/Infra's shared android-release workflow.
+name: Nightly
+
+# A docs-only push changes no APK and builds nothing.
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - "**.md"
+      - "LICENSE*"
+      - "LICENSES/**"
+      - "docs/**"
+      - ".github/ISSUE_TEMPLATE/**"
+  workflow_dispatch:
+
+# A newer push replaces a nightly that is still building.
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  nightly:
+    uses: AnkiQuest/Infra/.github/workflows/android-release.yml@master
+    permissions:
+      contents: write # replaces the nightly release and its tag
+    with:
+      name: AnkiQuest-Hoshi
+      gradle-args: -PabiSplits=true
+      abis: arm64-v8a x86_64
+      shell: nix
+      submodules: third_party/hoshidicts-kotlin-bridge
+      timeout-minutes: 60
+    secrets:
+      DEBUG_KEYSTORE: ${{ secrets.NIGHTLY_DEBUG_KEYSTORE }}
