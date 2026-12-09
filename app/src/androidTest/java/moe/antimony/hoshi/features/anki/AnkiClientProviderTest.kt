@@ -42,7 +42,7 @@ class AnkiClientProviderTest {
             assertTrue(api.openNotes("猫"))
             assertTrue(api.sync())
             assertTrue(fixture.intents.all { it.`package` == client.packageName })
-            assertEquals("com.ichi2.anki.DO_SYNC", fixture.intents.last().action)
+            assertEquals(ankiSyncAction(client.packageName), fixture.intents.last().action)
             assertTrue(fixture.provider.requests.isNotEmpty())
             assertTrue(fixture.provider.requests.all { it.authority == client.authority })
         }
@@ -82,7 +82,8 @@ class AnkiClientProviderTest {
             }
             override fun startActivity(intent: Intent) { intents += intent }
         }
-        val api = AndroidAnkiContentApi(context, client) { authority ->
+        // The in-memory providers have no signing certificate to check.
+        val api = AndroidAnkiContentApi(context, client, verifyClient = { ProviderTrust.TRUSTED }) { authority ->
             assertEquals(client.authority, authority)
             providerPackage
         }

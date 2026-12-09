@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 enum class AnkiDroidClient(val packageName: String, val displayName: String) {
     AnkiDroid("com.ichi2.anki", "AnkiDroid"),
     Kuma3("io.github.pedrubik2000.kuma3", "kuma3 Anki"),
+    AnkiQuest("org.ankiquest.ankidroid", "AnkiQuest"),
     ;
 
     val authority: String get() = "$packageName.flashcards"
