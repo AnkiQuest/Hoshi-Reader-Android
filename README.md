@@ -143,7 +143,7 @@ Hoshi Reader Android builds on this ecosystem:
 
 Distributed under the GNU General Public License v3.0. See [LICENSE](LICENSE) for details.
 
-AnkiQuest's additions are AGPL-3.0-or-later; [NOTICE](NOTICE) lists them.
+AnkiQuest's additions are [AGPL-3.0-or-later](LICENSES/AGPL-3.0-or-later.txt); [NOTICE](NOTICE) lists them.
 
 ## Star History
 

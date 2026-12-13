@@ -7,7 +7,7 @@ Upstream's code keeps that licence and its notices.
 
 AnkiQuest's additions are licensed under the GNU Affero General Public
 License, version 3 or (at your option) any later version
-(AGPL-3.0-or-later): https://www.gnu.org/licenses/agpl-3.0.html.
+(AGPL-3.0-or-later); LICENSES/AGPL-3.0-or-later.txt has its text.
 
 Section 13 of GPLv3 allows combining GPLv3 code with AGPLv3 code. The
 combined app is therefore distributed under the terms of both: upstream's
