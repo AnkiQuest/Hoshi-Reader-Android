@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import androidx.core.net.toUri
 import com.ichi2.anki.FlashCardsContract
 import java.lang.SecurityException
 import java.math.BigInteger
@@ -25,7 +26,7 @@ class AndroidAnkiContentApi(
 ) : AnkiContentApi {
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
-    private fun contentUri(path: String): Uri = Uri.parse("content://${client.authority}/$path")
+    private fun contentUri(path: String): Uri = "content://${client.authority}/$path".toUri()
 
     override fun deckList(): Map<Long, String> =
         readAnkiApi(AnkiFetchFailure.DeckListUnavailable) {
@@ -135,8 +136,12 @@ class AndroidAnkiContentApi(
     }
 
     override fun addMediaFromUri(uriString: String, preferredName: String, mimeType: String): String? {
+<<<<<<< HEAD
         requireVerified()
         val fileUri = Uri.parse(uriString)
+=======
+        val fileUri = uriString.toUri()
+>>>>>>> 7e4742f5759f07ae4dbd85a5e38a03d86514c83f
         appContext.grantUriPermission(client.packageName, fileUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val values = ContentValues().apply {
             put(FlashCardsContract.AnkiMedia.FILE_URI, uriString)
@@ -160,7 +165,7 @@ class AndroidAnkiContentApi(
             packageName = client.packageName,
         )
         appContext.startActivity(
-            Intent(spec.action, Uri.parse(spec.uri)).apply {
+            Intent(spec.action, spec.uri.toUri()).apply {
                 setPackage(spec.packageName)
                 if (spec.newTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             },
