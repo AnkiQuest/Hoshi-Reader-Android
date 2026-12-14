@@ -129,6 +129,8 @@ android {
             manifestPlaceholders["appLabel"] = "Hoshi Debug"
             if (!abiSplits) {
                 ndk {
+                    // Lint does not read the list: debugAbis has x86_64.
+                    //noinspection ChromeOsAbiSupport
                     abiFilters += debugAbis
                 }
             }
@@ -181,6 +183,8 @@ android {
         abi {
             isEnable = abiSplits
             reset()
+            // Lint does not read the list: splitAbis has x86_64.
+            //noinspection ChromeOsAbiSupport
             include(*splitAbis.toTypedArray())
             isUniversalApk = true
         }
