@@ -136,12 +136,8 @@ class AndroidAnkiContentApi(
     }
 
     override fun addMediaFromUri(uriString: String, preferredName: String, mimeType: String): String? {
-<<<<<<< HEAD
         requireVerified()
-        val fileUri = Uri.parse(uriString)
-=======
         val fileUri = uriString.toUri()
->>>>>>> 7e4742f5759f07ae4dbd85a5e38a03d86514c83f
         appContext.grantUriPermission(client.packageName, fileUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val values = ContentValues().apply {
             put(FlashCardsContract.AnkiMedia.FILE_URI, uriString)

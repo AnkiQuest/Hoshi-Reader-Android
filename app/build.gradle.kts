@@ -137,17 +137,12 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             manifestPlaceholders["appLabel"] = "Hoshi Reader"
-<<<<<<< HEAD
             if (!abiSplits) {
                 ndk {
+                    // Each release APK targets one ABI. CI publishes ARM builds, and debug also supports x86_64.
+                    //noinspection ChromeOsAbiSupport
                     abiFilters += listOf(releaseAbi)
                 }
-=======
-            ndk {
-                // Each release APK targets one ABI. CI publishes ARM builds, and debug also supports x86_64.
-                //noinspection ChromeOsAbiSupport
-                abiFilters += listOf(releaseAbi)
->>>>>>> 7e4742f5759f07ae4dbd85a5e38a03d86514c83f
             }
             if (isReleaseSigningConfigured) {
                 signingConfig = signingConfigs.getByName("release")

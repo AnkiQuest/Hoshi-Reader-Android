@@ -144,75 +144,14 @@ fun AnkiView(
             verticalArrangement = Arrangement.spacedBy(SettingsGroupSpacing),
         ) {
             item {
-<<<<<<< HEAD
-                AnkiCard {
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = hoshiSurfaces.group),
-                        headlineContent = {
-                            if (uiState.settings.backendKind == AnkiBackendKind.AnkiDroid) {
-                                AnkiClientSelector(uiState.settings.ankiDroidClient) { client ->
-                                    // Choosing a client (again) pins its current signing certificate.
-                                    ankiClientVerifier(context).choose(client)
-                                    viewModel.updateAnkiDroidClient(client)
-                                }
-                            } else {
-                                Text(stringResource(R.string.anki_connect_title))
-                            }
-                        },
-                        supportingContent = {
-                            Column {
-                                Text(
-                                    uiState.errorMessage?.asString() ?: if (needsConnection) {
-                                        uiState.ankiConnectMessage?.asString() ?: stringResource(R.string.anki_connect_not_connected)
-                                    } else if (connectEnabled) {
-                                        stringResource(R.string.anki_fetch_decks_ankiconnect)
-                                    } else {
-                                        stringResource(R.string.anki_fetch_decks_ankidroid, uiState.settings.ankiDroidClient.displayName)
-                                    },
-                                )
-                                if (uiState.errorAction == AnkiErrorAction.OpenPermissionSettings) {
-                                    TextButton(
-                                        onClick = {
-                                            runCatching {
-                                                context.startActivity(ankiPermissionSettingsIntent(context.packageName))
-                                            }
-                                        },
-                                    ) {
-                                        Text(stringResource(R.string.anki_open_app_settings))
-                                    }
-                                }
-                            }
-                        },
-                        trailingContent = {
-                            TextButton(
-                                onClick = { if (needsConnection) viewModel.pingAnkiConnect() else confirmFetch = true },
-                                enabled = !uiState.isFetching && !uiState.isConnectingAnkiConnect && pendingPermission == null,
-                            ) {
-                                Text(stringResource(when {
-                                    uiState.isFetching -> R.string.anki_fetching
-                                    uiState.isConnectingAnkiConnect -> R.string.anki_connect_connecting
-                                    needsConnection -> R.string.action_connect
-                                    else -> R.string.action_fetch
-                                }))
-                            }
-                        },
-                    )
-                    AnkiDivider()
-                    ListItem(
-                        modifier = Modifier.clickable(onClick = onOpenConnect),
-                        colors = ListItemDefaults.colors(containerColor = hoshiSurfaces.group),
-                        headlineContent = { Text(stringResource(R.string.anki_connect_title)) },
-                        supportingContent = if (connectEnabled) {
-                            { Text(stringResource(if (uiState.isAnkiConnectReachable) R.string.anki_connect_connected else R.string.anki_connect_not_connected)) }
-                        } else null,
-                        trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null) },
-                    )
-                }
-=======
                 AnkiSourceSettings(
                     uiState = uiState,
                     permissionPending = pendingPermission != null,
-                    onClientChange = viewModel::updateAnkiDroidClient,
+                    onClientChange = { client ->
+                        // Choosing a client (again) pins its current signing certificate.
+                        ankiClientVerifier(context).choose(client)
+                        viewModel.updateAnkiDroidClient(client)
+                    },
                     onOpenSettings = onOpenConnect,
                     onConnect = viewModel::pingAnkiConnect,
                     onFetch = { confirmFetch = true },
@@ -220,7 +159,6 @@ fun AnkiView(
                         runCatching { context.startActivity(ankiPermissionSettingsIntent(context.packageName)) }
                     },
                 )
->>>>>>> 7e4742f5759f07ae4dbd85a5e38a03d86514c83f
             }
             if (!queue?.notes.isNullOrEmpty() || queueState is SettingsLoadState.Failed) {
                 item {
