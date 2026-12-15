@@ -3,6 +3,7 @@
 package moe.antimony.hoshi.features.anki
 
 import android.content.Context
+import androidx.core.content.edit
 
 /** [PinStore] in SharedPreferences: synchronous, read before every provider call. */
 class PrefsPinStore(context: Context) : PinStore {
@@ -12,7 +13,7 @@ class PrefsPinStore(context: Context) : PinStore {
     override fun load(client: AnkiDroidClient): String? = prefs.getString(client.name, null)
 
     override fun save(client: AnkiDroidClient, digest: String?) {
-        prefs.edit().putString(client.name, digest).apply()
+        prefs.edit { putString(client.name, digest) }
     }
 
     private companion object {

@@ -15,13 +15,14 @@ Names without an extension are searchable types, not necessarily filenames.
 | Task / search terms | Start here | Responsibility |
 | --- | --- | --- |
 | App startup, dependency injection | `HoshiApplication.kt`, `di/` | Hilt graph, application scope and dispatchers; `HoshiUiDependencies` is a lazy Compose bridge |
-| Tabs, back stacks, opening books | `navigation/AppShell.kt`, `navigation/AppRoute.kt`, `navigation/ReaderRouteStateHolder.kt` | Route lifetime, per-tab state, book loading and profile activation |
+| Tabs, back stacks, opening books | `navigation/AppShell.kt`, `navigation/MainShell.kt`, `navigation/MainTabScaffold.kt`, `navigation/AppRoute.kt`, `navigation/ReaderRouteStateHolder.kt` | Route lifetime, per-tab state, book loading and profile activation |
 | Settings loading, retry | `features/settings/SettingsDetailScaffold.kt`, `SettingsLoadState` | Readiness gate shared by pages and embedded settings |
+| Settings lists | `features/settings/SettingsHome.kt`, `features/settings/SettingsGroup.kt` | Shared segmented rows, navigation indicators and group styling |
 | Settings writes, concurrent edits | `features/reader/ReaderSettings.kt`, `features/sasayaki/SasayakiSettings.kt`, `features/tts/TtsRepository.kt` | Field transformations, persistence transactions and profile write targets |
 | Profiles, content language | `profiles/ProfileRepository.kt`, `profiles/ProfileActivationService.kt` | Profile metadata, activation and effective language |
 | Theme, E-ink, app surfaces | `features/display/`, `ui/theme/HoshiSurfaceRoles.kt`, `webview/HoshiWebView.kt` | Global display policy, native containers and WebView theme integration |
 | Manual list ordering | `ui/ReorderableLazyList.kt` | Long-press and handle gestures, insertion preview and edge scrolling for dictionary rows, audio source rows, shelf cards and books |
-| Books, import, sidecars | `epub/BookRepository.kt`, `epub/BookStorage.kt`, `importing/` | SAF input, packed EPUB storage and iOS-compatible sidecar I/O |
+| Books, import, sidecars | `epub/BookRepository.kt`, `epub/BookModels.kt`, `importing/` | SAF input, packed EPUB storage and iOS-compatible sidecar I/O |
 | EPUB parsing, search text, counts | `epub/EpubBookParser.kt`, `epub/ReaderTextFilter.kt`, `app/src/main/rust/hoshiepub/` (repo root) | Rust/UniFFI parser boundary and Kotlin reader models |
 | Bookshelf, covers | `features/bookshelf/`, `BookCoverThumbnailStore` | Shelf UI/repository and persistent cover derivatives |
 | Reading statistics | `epub/BookStatisticsStore.kt`, `features/statistics/` | Session transactions, archives, aggregation and dashboard state |
@@ -66,20 +67,90 @@ Names without an extension are searchable types, not necessarily filenames.
   repository. Persistent scheduled/retryable jobs use WorkManager with Hilt worker injection;
   current workers cover app updates, dictionary updates and Drive sync.
 - Books, Dictionary, Statistics and Settings own independent Navigation3 back
-  stacks and per-entry ViewModel/saveable stores. Reader and detail routes sit
-  outside the shared root chrome. Dictionary's retained WebView stays attached
-  but inactive at CREATED lifecycle.
-  Each stack uses `rememberSaveableStateHolderNavEntryDecorator()` and
+  stacks and per-entry ViewModel/saveable stores. `MainShell.kt` hosts one navigation
+  bar or rail around the tab stacks. `navigation/MainTab.kt` owns their order
+  and `MainShellLayoutSpec` owns the responsive width, height and gutters.
+  Compact widths use stacked navigation labels. Medium widths, short windows
+  and tabletop posture use a horizontal bottom bar when space permits.
+  The collapsed rail needs at least 840 dp of width and 480 dp of height.
+  Grid sizing and book sections belong to `BookshelfLayout.kt` and `BookshelfSections.kt`.
+  The initial Books entry resolves the default destination once. Opening the
+  last book reuses the first local shelf discovery, independent of display order
+  and remote listings. A tab action, manual open or external intent dismisses
+  the pending default. Restoring the shell preserves that decision.
+  Reader routes hide navigation. `BooksSelectionMode` exposes the Books entry's
+  live selection flag to the shell. Read it in the same snapshot as the page
+  so the bottom bar and its insets change together. Multi-select hides only
+  bottom navigation. The rail centers its destinations independently of the
+  Add action registered by `BooksRailAction`. The shell hides that action
+  from the same selection flag.
+  Switch the Books scene and navigation visibility together so the outgoing
+  page never uses the incoming page's bounds. The bottom bar reserves its
+  system navigation inset even while Android is restoring the system bars.
+  Switching tabs preserves each stack and shows the page immediately. Only
+  the selection indicator animates outside E-ink mode. Navigation items disable
+  press ripples in both modes. Reselecting Statistics or Settings pops
+  to its existing root. Dictionary requests search focus. Books asks the mounted
+  `BooksTab` to close its local shelf, series and search views without resetting
+  the overview grid. Back from a search result still restores the query.
+  Statistics book records stay on the Statistics stack. Statistics preferences
+  and Advanced pages use the Settings stack. Both stacks use `SettingsNavDisplay`
+  and `SettingsDetailScaffold`. Dictionary preferences, collapsed dictionaries and CSS use a nested
+  Navigation3 stack with the parent dictionary ViewModel. Both hierarchies
+  use `SettingsNavDisplay` inside the Settings tab. The main shell hosts blocking
+  progress above the page and its navigation bar or rail.
+  `RetainedTabContent` keeps the Dictionary WebView, Statistics dashboard and
+  Settings overview composed after their first visit. For Statistics and
+  Settings, `RetainedRootNavDisplay` renders the decorated root once outside
+  `SettingsNavDisplay`. Its matching scene keeps the overview visible during
+  short loads. Popping to the root unplaces the outgoing page immediately.
+  Only the roots are retained across tab switches. Hidden roots are unplaced
+  with lifecycle capped at CREATED. Statistics waits for the first successful
+  snapshot (which may be empty) before composing charts and keeps the last
+  dashboard visible during refresh. Book records and archive settings observe
+  changes at STARTED, so the dashboard can stay visible until the detail page
+  is ready, before RESUMED.
+  Each main tab stack uses `rememberSaveableStateHolderNavEntryDecorator()` and
   `rememberViewModelStoreNavEntryDecorator()` with typed route keys.
 - Sync settings and its transfer queue are separate Settings-stack routes.
-  The queue observes application-owned transfer state and uses the regular page
-  scaffold; leaving it does not stop synchronization.
+  Show the queue link only while there are queue items, including failed ones.
+  With no items, show ongoing checks and progress beside Sync Now. An already
+  open queue keeps observing application-owned state when it empties. Leaving
+  the page does not stop synchronization.
 - Persisted controls require a confirmed `SettingsLoadState.Loaded`; pages use
   `SettingsDetailScaffold`, embedded controls use `SettingsContent`. Profile
   switches reset readiness and reject late results from the previous profile.
-  All required sources must load; show Loading or a retryable error beforehand.
-  Actual values confirmed by an upstream owner may be wrapped as Loaded directly.
+  All required sources must load. On entry, `SettingsNavDisplay` keeps the
+  previous scene visible while waiting for data (up to 200 ms at normal
+  system animation speed). The delay ends on success or failure and cannot
+  interrupt composition or layout. Longer data waits and restores without a
+  previous scene show a loading indicator. Embedded sheets keep their
+  own loading feedback.
+  Theme uses the host's confirmed display projection and color scheme. Only
+  the accent editor generates a draft scheme. The standalone Theme sheet
+  collects display preferences on demand. Appearance, playback and sync share
+  the host's reader or Sasayaki state where required. While Settings is visible,
+  `AppShell` observes the
+  update preference and download record for Behavior and About. Profile-bound
+  loads stay scoped to their owners.
   `StaticSettingsDetailScaffold` serves static menus/actions.
+- Settings pages share the home list width through the detail scaffold. Use
+  `SettingsPagePadding` for standard lists, `SettingsPageMargin` for embedded
+  controls and `SettingsGroupSpacing` between groups.
+  Use `SettingsSection` for a titled group or footer and
+  `SettingsGroup` for rows alone. `SettingsNavigationRow` distinguishes
+  subpages from external links. Use `SettingsActionRow` for local actions,
+  `SettingsEditRow` for values edited in a dialog or file picker,
+  `SettingsMenuRow` for choices and `SettingsSwitchRow` for toggles.
+  `SettingsRemoveButton` pairs a trailing warning icon with a confirmation
+  dialog. Key it to the target so a replacement cannot inherit confirmation.
+  Use `iconLabel` for the full action and `confirmLabel` for the verb (default
+  **Delete**). Keep scope in the button when it distinguishes deletion choices.
+  Compound controls use `SettingsItem` slots or `Modifier.settingsSegment()`.
+  Keep Material's icon slots and vertical alignment. Groups handle conditional
+  corners and gaps. For lazy groups, call `LazyListScope.settingsItems`
+  once per section, passing stable keys for mutable lists and the supplied
+  shapes to each row. Keep headers outside the group.
 - `ProfileRepository` owns profile identity. A book resolves forced profile,
   then EPUB-language primary profile, then global active profile.
   `ContentLanguageProfile` supports `ja`, `en`, `zh` and `ko`; Chinese region/script
@@ -96,9 +167,23 @@ Names without an extension are searchable types, not necessarily filenames.
   language tags or reselect boundary implementations. `SelectionLanguageAssets`
   shares lazy language-script reads between reader documents and popup resource routes.
 - Reading appearance, dictionary and Anki settings are profile-owned JSON.
+  `ProfileAnkiSettingsRepository` serializes profile reads and edits. Deck and
+  note type bindings, mappings and tags belong only to `cardFormats`.
+  `AnkiHandlebarEditor` edits a field or tags as a local draft. Save commits
+  only the template and requires the same profile, card format and note type.
+  Search, category and definition format stay local to the editor. They affect
+  future insertions without rewriting existing tokens or restricting rendering
+  of manually entered templates. Lookup actions require the requested format
+  ID. Missing formats cannot submit notes. Selected glossary and popup text
+  fallbacks are independent profile settings. Each resolves one token and
+  cannot refer to either selection.
   Reader behavior, theme/E-ink, statistics goals and TTS preferences are global;
   TTS voice routes are partitioned by content language and source, shared by profiles of the same language.
-  `ReaderSettingsRepository` combines display and profile reading state;
+  `ReaderSettingsRepository` combines profile appearance with global behavior
+  and statistics from DataStore and the palette from `AppDisplaySettingsRepository`.
+  Only appearance edits and profile migrations write the profile file. Loading an
+  absent profile uses default appearance without creating a file. Resolve display
+  settings before any migration can rewrite the profile's original colors.
   `ReaderSettingsHostViewModel` gates both Activity hosts on confirmed settings.
   Statistics reads the repository's dedicated global reset-time flow, without
   loading profile appearance or display settings for each book/session operation.
@@ -109,13 +194,30 @@ Names without an extension are searchable types, not necessarily filenames.
   Shared TTS reading controls preserve audiobook-specific preferences.
 - `AppDisplaySettingsRepository` owns display persistence; `resolveDisplaySettings`
   resolves it with `SystemThemeObserver`'s Application-level system brightness.
-  Activity `uiMode` contains the resolved app theme.
+  Activity `uiMode` contains the resolved app theme. Both Activity hosts use
+  `HoshiReaderTheme` for Material Expressive motion. E-ink mode switches all
+  six motion specs to snap and disables Material press ripples. Local themes
+  inherit the motion scheme when overriding colors or shapes.
   `HoshiSurfaceRoles` owns native container colors/outlines; reader content and
   dictionary HTML keep their separate styling paths.
 
 ### UI and localization contracts
 
 - The edge-to-edge `MainActivity` requests `adjustResize` for keyboard insets.
+  All four tab roots use `MainTabScaffold`. Books, Statistics and Settings share
+  `MainTabHeadingBar` with leading-aligned expanded titles and centered
+  collapsed or fixed titles. Statistics and Settings use it through
+  `MainTabHeadingScaffold`. `DetailTopAppBar`
+  in the same file keeps the back button and actions on the first row. Shelf,
+  series and per-book statistics pages opt into a two-line expanded heading
+  that collapses to one line. Both patterns use fixed small bars on E-ink and
+  in short windows. Ordinary Settings subpages keep their static app bars.
+  `MainTabScaffold` applies and consumes Material's
+  default padding once below the optional app bar and reserves any remaining
+  navigation bar space during reader exit and waterfall edges. Dictionary
+  measures the history overlay and WebView in the same local viewport, with
+  the search field height as the root iframe offset. The history list follows
+  the keyboard without repositioning the retained WebView.
   Settings content that resizes for the keyboard applies `imePadding()` after
   consuming any scaffold padding it already applied.
 - `hoshiContentKeyboardOptions` supplies profile language hints to the IME for
@@ -144,23 +246,67 @@ Names without an extension are searchable types, not necessarily filenames.
   owns primary text tabs for content views and statistics ranges. Reader panels
   attach a pager to their primary tabs. The audiobook Resources page uses fixed
   secondary tabs for its matching methods so horizontal swipes stay with that pager.
-- `ui/HoshiContainers.kt` owns the expressive outlined button and the labeled
-  tonal add button used in list headers, including their E-ink outlines.
+- Use `ui/HoshiModalBottomSheet.kt` for modal bottom sheets. It owns Material
+  sheet state, dismissal, swipe handling, insets, E-ink outlines and the backdrop.
+  Full-height sheets without a half-height stop reserve the consumed top inset
+  below the body during a drag. This keeps the viewport height constant and
+  moves fixed footers with the header.
+  Reader panels use it through `ReaderBottomPanel` for hardware keys.
+- Use `ui/HoshiProgressIndicators.kt` for page loading, inline busy states and
+  task progress. Show results immediately and suppress indicators for the first
+  200 ms. An entering Settings scene handles that delay itself. The reader moves
+  the same loading page from EPUB opening to WebView restoration. Choose a
+  loading indicator for expected short waits and a progress bar for longer
+  work such as imports, including the phase before a total is known. Keep
+  interrupted transfers, saved reading positions and all E-ink indicators static.
+- For blocking operations, compose `HoshiBlockingProgressOverlay` while the operation
+  is active. It registers with the nearest `BlockingProgressHost`. Use `delayFeedback`
+  to intercept input immediately and defer both the scrim and dialog for 200 ms.
+  The main shell blocks tab changes and system back. Each sheet hosts progress above its own window,
+  replaces the sheet backdrop and locks dismissal until completion. Standalone content uses a
+  full-window progress dialog. All three paths leave the background undimmed in
+  E-ink mode.
+- `ui/HoshiContainers.kt` owns shared dialog actions and the labeled tonal
+  add button. Use `HoshiEditDialog` for draft edits. The caller owns validation,
+  save completion and any secondary action. Sheet forms reuse `HoshiSaveButton`.
+  For multi-step form editing, `HoshiFormDialog` owns compact full-screen or
+  wider bounded presentation, keyboard insets and discard confirmation.
+  Anki templates and TTS replacements own their drafts. Filters and preview
+  samples do not count as edits. A prefilled replacement can be saved without
+  changes. While a write is pending the form locks its actions and dismissal.
+  For a single destructive action, `HoshiRemovalDialog` clears local confirmation
+  state before invoking the operation. Use `HoshiDestructiveDialog` when the
+  operation must handle its own pending state. Bookshelf distinguishes
+  local-copy removal from deletion everywhere when both actions are available.
+  Single and batch deletion wait for confirmed sync settings to decide scope.
+  A failed read offers retry or cancel, including after state restoration.
 - `ui/HoshiVerticalMenu.kt` owns anchored vertical menus, group and item shapes,
-  cascading submenus, and the E-ink palette and motion. Feature owners supply
-  the selected value, enabled actions, grouping and callbacks. Use standard
-  groups for commands and reserve vibrant groups for persistent choices. Book and shelf
-  previews embed the same groups in their existing gesture-owned popup.
+  cascading submenus, and the E-ink palette and immediate dismissal. Keep `HoshiVerticalMenu`
+  at its anchor even when closed. It defers Material setup until the first
+  opening and preserves the exit transition outside E-ink mode. `hoshiPickerHeight`
+  limits anchored menus and the series picker list to the smaller of 360 dp and
+  60% of the window height. `HoshiMenuGroup` keeps one rounded surface and any
+  submenu header fixed while its items scroll. Use `HoshiMenuDivider` between
+  sections inside the scroll area. Feature owners supply the selected value,
+  enabled actions, grouping and callbacks. Build picker-only lists inside
+  the menu or sheet. Appearance uses `ReaderFontManager.resolveFont`
+  for the selected family and variant. Only rendering needs `resolveRenderSpec`
+  and its local file URLs. Book and shelf previews embed the same menu group
+  in their gesture-owned popup. The selection toolbar uses its own vibrant palette.
 - New/replacement icons use Material Icons, Material vector assets or established
-  brand assets.
+  brand assets. `ui/HoshiIcons.kt` shares icons for destinations and actions
+  used across screens. `MainTab.icon(selected)` supplies both navigation layouts.
 - `ReorderableLazyColumn` and `ReorderableLazyGrid` share drag input and the lifted
-  item independently of lazy item composition. Each group supplies unique stable
+  item independently of lazy item composition. `ReorderGestures` keeps the drag
+  handle and long-press region separate. Each group supplies unique stable
   keys and consecutive items. Grid spans follow their keyed items through the preview order. Long
   press claims only the body region supplied by the caller. Bookshelf supplies the
   lifted shelf surface. Its `ShelfFocusMenu` keeps one stationary preview from
   pickup through the menu, reserving space for the actions before revealing them.
   Book menus use the same popup layout to fit a full copy of the pressed card
-  outside the scrolling grid. In Spines view the popup uses the bounds and artwork
+  outside the scrolling grid. In compact-height windows the actions can take
+  up to half the available height before the preview scales to fit.
+  In Spines view the popup uses the bounds and artwork
   of the same pulled-out cover and spine as the shelf.
   The grid retains the original pointer to resume dragging. In E-ink mode, Bookshelf
   draws the dragged shelf or book at the current drop position. Only
@@ -198,8 +344,15 @@ Typed categories select recovery alongside the original failure.
   crash entries belong to crash history, preserving each original source record;
   all other exit reasons stay in process-exit history. `NativeCrashTrace` decodes
   API 31+ tombstone protobuf into the original signal, abort message, causes and
-  crashing-thread frames. Trace reads
-  are bounded; missing or malformed traces never remove the crash event.
+  crashing-thread frames. Trace reads are bounded; missing or malformed traces
+  never remove the crash event. Single-record copy uses the full retained text
+  independently of preview and export limits.
+- `ProcessDiagnosticEnvironment` supplies the running build and platform to
+  local crash files and handled-error history. It registers a bounded, non-user
+  process summary on Android 11+ for system crash records. Missing snapshots
+  must never be attributed to a later build. Details and exported reports use
+  the saved environment for each crash or handled error. Other process exits
+  use the current environment identified at review time.
 
 - `WebViewDebuggingSettings` owns the app-local Diagnostics toggle and applies
   `WebView.setWebContentsDebuggingEnabled` on the main thread, including to existing
@@ -218,12 +371,23 @@ Validation guidance and failure injection methods are in
   SAF supplies imports. `BookRepository` owns import/extraction/I/O; parsing
   extracts only into controlled cache/temp locations. Metadata keeps the full
   title independently of its byte-bounded physical filename.
+  Import validates the packed EPUB in staging and reuses the parsed book for
+  cover and book info. Only a resolved local EPUB counts as a duplicate.
+  If publication fails, restore or remove the EPUB, cover, book info, bookmark
+  and metadata according to their prior presence. Publish the directory hint only after
+  sync registration. Moving the extraction into the reader cache is optional.
 - App startup calls `BookRepository.migrateCacheGroups` on IO independently
   of sync configuration. The scan shares the book storage and reserved-name
   migration locks. It repairs the group of app-owned regular files under
   `Books/` (including archived books) that retain the cache directory's
   group, without following symlinks or rewriting content. A local no-backup
   marker is written after a successful pass so interrupted work can retry.
+- `resolveBookEpub` restricts library reads to the packed file named in the
+  current entry's metadata. A leftover archive or extracted directory cannot
+  make a cloud-only book readable. Imports parse their staging files explicitly.
+  Imported covers come from the parsed EPUB. `resolveBookCover` validates the
+  same `Books/` path for the library, Reader, statistics and sync, including the
+  `statistics_archive/` prefix for archived entries.
 - `EpubBookParser` resolves unsupported spine items through cycle-checked manifest
   fallbacks to HTML. Chapter resources, reader facts and media use the resolved
   href; the original href remains a navigation alias. Rebuilt reader facts restore
@@ -246,13 +410,20 @@ Validation guidance and failure injection methods are in
   Book backup restore holds it while replacing or rolling back the library.
   TTU import builds and parses a complete replacement in staging before publishing
   under this lock. Import and remote-book deduplication recognize incomplete
-  destinations even after discovery has created fallback metadata for them.
+  destinations left by interrupted TTU imports.
   Publication restores a displaced destination if installation fails.
   `BookWorkRegistry` joins active book work before deletion or generation
   replacement, before acquiring that lock.
-  Book discovery rechecks each directory and completes its legacy metadata/EPUB
-  migration under the same storage lock; an earlier directory snapshot must not
-  recreate or return a book that has since been deleted.
+  Discovery rechecks each directory under the storage lock and lists only books
+  with published metadata. It never creates identities for partial imports or
+  recreates a directory after deletion.
+  Discovery and local imports record ID-to-directory hints in `BookRepository`. Single-book
+  reads check the directory and freshly read metadata under the storage lock.
+  Missing or stale hints fall back to discovery. Reader rechecks the root,
+  identity and EPUB after opening sync before publishing a ready book.
+  `readBookMetadata` distinguishes an absent file from `BookMetadataReadException`.
+  Discovery skips and diagnoses unreadable directories. Archive, restore and
+  other mutations validate the identities they depend on before writing.
   EPUB parsing prefers the first creator tagged `aut` through an EPUB 2 role attribute
   or an EPUB 3 role refinement and falls back to the first creator. Discovery uses
   the same rule to backfill missing authors from local EPUBs. Metadata records a completed
@@ -260,8 +431,12 @@ Validation guidance and failure injection methods are in
   This local check survives same-generation sync and does not advance the shared title timestamp.
   Directory ordering snapshots modification times before sorting; comparators
   must not reread timestamps that concurrent sidecar writes can change.
-- Bookshelf loading reuses the migrated `BookEntry` snapshot for shelf membership
-  instead of rereading every book's metadata. `SyncStorage.prepareLibrary` prepares
+- The bookshelf sorts discovered entries when publishing the snapshot with
+  confirmed view settings. Backup uses the same comparator in recent order.
+  Shelf loading reuses the `BookEntry` snapshot. Conversion of array-format
+  shelves copies memberships before discovery and publishes the index only
+  after all metadata reads succeed. Discovery may show a partial library.
+  Edits and sync require the complete index. `SyncStorage.prepareLibrary` prepares
   only missing live bookkeeping and checks empty archives; live-book sessions are loaded/migrated
   when needed by sync/statistics, not eagerly under the startup storage lock.
   A live directory with a deleted sync record is marked pending during preparation
@@ -312,10 +487,19 @@ Validation guidance and failure injection methods are in
   remain available to open and import into.
   The home grid uses the ViewModel's shelf expansion state, with Reading expanded
   in a new ViewModel until the user collapses it. Collapsed Shelves and Series
-  use the same compact row of stacked covers. Only the overview has a search entry,
-  which scrolls with its content. Activating it
-  pins the shared `HoshiSearchField` above the content and searches across the library.
-  A blank query keeps the current library view. `BookshelfHomeContent.searchResults` groups matches by
+  use the same compact row of stacked covers. Dictionary keeps its standalone
+  `HoshiSearchField` mounted and expands it on focus in compact windows.
+  `BookshelfHomeBar` and Contents use the same `HoshiSearchHeader` transition.
+  The search button and Back share bounds independently of the field, so each
+  header supplies its own button positions. The field reveals its text at full
+  size. E-ink mode skips both transitions. These screens, Dictionary and the
+  Anki handlebar picker use `HoshiSearchInput`.
+  Books requests focus on explicit search and clear actions only. Submitting,
+  interacting with results or entering selection releases focus without ending
+  the search. A blank query hides the overview and tapping the empty area closes
+  search. The overview retains its own scroll and title state. Results scroll
+  independently and follow keyboard insets.
+  `BookshelfHomeContent.searchResults` groups matches by
   membership for the current book layout. `BookshelfSpines.kt` packs rows by available width
   in the same lazy grid. `BookshelfSpineGestures` tracks a horizontal scrub across rows against
   the visible resting spine positions. The grid handles vertical scrolling. In a custom shelf,
@@ -327,13 +511,23 @@ Validation guidance and failure injection methods are in
   across launches. A cache miss samples the thumbnail on demand.
   For books without artwork, grid and list covers and pulled spine previews share the title/author
   renderer and use the same book-ID-based palette as the spine, with the theme palette in E-ink or Hide mode.
-  Search owns its grid position from activation,
-  including while the query is blank. The results viewport follows the keyboard insets,
-  and the library FABs stay anchored to the page. Returning from a search result shelf restores
-  the query and result position. Closing search reveals the entry on the overview.
+  Books has one Add action, hosted in the rail or a floating menu and hidden
+  during search, selection and dragging. Returning from a shelf or series opened
+  from results restores the query and result position without reopening the keyboard.
   Selection belongs to the Books ViewModel across home, shelf details and search.
   Filtering changes the displayed books. Bulk actions use the full set of selected IDs.
-  Selecting a whole shelf updates only its members. The unfiltered overview supports
+  A nonempty selection shows the total and actions in a floating toolbar
+  at the bottom, or vertically opposite a rail. Both layouts block touches through
+  the count and toolbar background while leaving the outer margin interactive.
+  The vertical toolbar overlays the library and owns its edge margin so entering
+  selection leaves the grid width unchanged.
+  Search occupies the leading slot on the overview. The expanded field owns
+  Back and stays aligned to the start so the original search tap still hits
+  Back on wide screens. Shelf and series details keep Back in the app bar.
+  All three bars share the trailing Library view and selection actions.
+  Selection replaces Library view with Select all. Select all applies to the library,
+  current shelf or series, or matching books in search, with no targets for a
+  blank search. The unfiltered overview supports
   dragging entire shelves outside selection mode. Custom shelf details use one keyed grid item per book in every layout.
   Each spine spans its measured thickness so the preview and saved order use the same row packing. A drop immediately projects the
   pending order for that shelf version until the stored order is published. Successful local
@@ -343,17 +537,40 @@ Validation guidance and failure injection methods are in
   second Books invalidation for these edits. Shelf order and membership tombstone
   writes stay under the storage lock. A stale snapshot, a failed write that may
   have partially applied, or external shelf changes still trigger full discovery.
-  The view sheet reads the current library settings. Each control updates its field
+  Shelf cards and shelf headings in search share `ShelfMenuItems`. Restore
+  library order appears only for a saved custom order with no pending edit.
+  Confirmation targets the entire shelf even when search shows a subset.
+  `BookshelfViewSheet` opens Library view in a modal bottom sheet in both
+  shell layouts. It reads the current library settings. Each control updates its field
   through `BookshelfSettingsRepository` in tap order. In-flight library loads
   preserve view settings committed since the load began.
-- `BookshelfViewModel` owns import progress from folder scanning through the final
-  shelf load. File and folder pickers retain the originating shelf across Activity
-  recreation. New EPUBs record that membership with their initial metadata;
-  duplicate local files keep their existing membership. Background reloads cannot clear or replace that progress; local/sync
-  notifications during import are coalesced into the final refresh, with changes
-  arriving during that load refreshed afterward. Cloud transfers continue normally.
-  A final shelf-load failure is reported as a shelf refresh error independently
-  of per-book import results.
+- `BookshelfViewModel` reuses its local and remote snapshots on an ordinary
+  tab switch, including an in-flight initial load. The Books entry supplies the
+  IDs visited in Reader, including automatic opens and media intents. A missing
+  identity or deferred library invalidation requires discovery. Full shelf reads
+  join pending Reader writes before enumerating books. While Books is hidden,
+  external changes stay pending until it returns. `SyncSettingsRepository`
+  invalidates remote listings on enablement, provider, TTU login, sign-out or
+  cache changes. Stale responses cannot repopulate the previous account's list.
+  A failed listing can retry independently when Books returns.
+  `BookshelfViewModel` keeps the loaded library visible during file operations.
+  Only initial discovery uses page loading. File tasks own the blocking overlay
+  from folder scanning through publication, independently of background loads.
+  File and folder pickers retain the originating shelf
+  across Activity recreation. New EPUBs record that membership with their
+  initial metadata. Duplicate local files keep their existing membership.
+  A local import returns the book identity and directory. `SyncStorage.handleBookImport`
+  keeps statistics notifications, pending records and sync scheduling, leaving
+  only the bookshelf update to the importing command. A single TTU import
+  refreshes after sidecars finish. A failure after publication still invalidates
+  the shelf so the installed book remains discoverable. Backup restore invalidates
+  the shelf at folder replacement. TTU backup batches invalidate it once after
+  installing any books, including partial failure. The ViewModel reads one saved snapshot
+  per distinct imported book and publishes the batch together. Partial writes,
+  uncertain identity or membership, and concurrent library changes fall back
+  to full discovery. Changes arriving during that load refresh afterward.
+  Cloud transfers continue normally. A refresh failure is reported separately
+  from per-book import results.
 - Bookshelf progress and read/unread capabilities come from `BookRepository`'s
   persisted reading state, including cached bookinfo or a positive character count
   on cloud placeholders. During full discovery, a disposable count index under the
@@ -380,8 +597,11 @@ Validation guidance and failure injection methods are in
   after storage verifies their identities and archives them. Local copy removal and
   EPUB archival refresh the affected entries. Statistics still receive file
   invalidations, and uncertain deletions, partial writes and external changes keep
-  full discovery. Trashing a TTU listing updates the remote list only.
-  Opening updates cached recency immediately. Returning refreshes only that
+  full discovery. Deleting a session in Statistics refreshes the affected book's
+  reading actions without invalidating the library for ordinary reading ticks.
+  Trashing a TTU listing updates the remote list only.
+  Opening updates cached recency immediately. `BookshelfView` handles the open
+  event before displaying the reordered covers. Returning refreshes only that
   book's metadata, reading state and cover after joining registered Reader saves;
   return results are versioned per book, so opening another book does not discard
   a pending update. Reopening the same book rejects its older snapshot, and
@@ -394,6 +614,12 @@ Validation guidance and failure injection methods are in
   archive/restore. UUID-keyed nullable records retain deletions; daily totals
   derive from sessions and reset time. `Books/statistics_archive/` participates
   in Books backups but not ordinary book discovery or TTU exports.
+  `StatisticsRepository.changes` pairs store revisions (sessions, archives and
+  displayed book metadata) with library revisions from `SyncStorage`. The
+  dashboard compares the revisions, reset time and time zone captured before
+  the last read on resume. A new day updates calendar selection without a
+  file scan. Failed or partial reads can retry, and writes during a read
+  remain pending. Detail pages reuse unchanged data across tab switches.
   `ReaderStatisticsTracker` rolls sessions at the configured statistics-day
   boundary and queues completed segments through the reader's serialized saves.
   Pending segments remain in totals and save snapshots until store readback
@@ -409,15 +635,24 @@ Validation guidance and failure injection methods are in
   metadata and unlinking the local file so the remote copy remains downloadable.
 - Sidecars preserve iOS contracts. Bookmark dates use the Apple reference epoch;
   sync/session timestamps use Unix milliseconds. Provider conversion belongs
-  at the sync boundary. JSON uses Kotlin Serialization or Moshi. Compatibility
-  migrations protect released user data; unreleased features use current formats
-  and interactions.
+  at the sync boundary. JSON uses Kotlin Serialization or Moshi. Android upgrade
+  paths start from the formats written by v1.3.3. Preserve migrations introduced
+  in v1.4.0 and later. Current iOS backup and sync formats remain independent
+  of that cutoff.
 - Dictionaries are global under `Dictionaries/`; profile config/settings live
   under `Profiles/<profileId>/`. Enabled dictionary membership is independent
   of Anki categories: `exclude` removes aggregate Anki definitions, not lookup.
   Manual ZIP imports replace the installed directory matching the detected type
   and title in place, retaining its directory name for profile bindings.
 - `DictionaryLookupQueryService` atomically replaces the active native session.
+  Lookup clients call `DictionaryRepository.ensureLookupQueryReady` off Main
+  to reuse the session for the active profile and dictionary language.
+  Changes to dictionary files, enabled dictionaries or their order refresh the
+  session. Opening Books or loading dictionary lists for Settings does not
+  initialize it. Dictionary settings derive update candidates from the same
+  per-profile dictionary lists displayed on the page. `DictionaryStorageDataSource`
+  reuses parsed indexes by exact file contents in a bounded cache. Directory
+  membership and profile configuration are read on every scan.
   Import, term/Kanji query, deinflection, frequency, pitch, styles and media are
   owned by `third_party/hoshidicts-kotlin-bridge`; keep the parent's Kotlin ABI
   copy compatible. UI accesses them through `DictionaryNativeBridge`/repository APIs.
@@ -425,8 +660,11 @@ Validation guidance and failure injection methods are in
   write a new `phf.table` and remove its legacy index files. Keep the dictionary
   directory writable during session creation. Builds that require the legacy
   index files cannot open a migrated dictionary without restoring those files.
-- Dictionary backup retains the legacy root shape and profile metadata in
-  `.hoshi-profiles/`, preserving unrelated profile settings.
+- Dictionary backups carry the iOS `config.json` at the archive root and Android
+  profiles in `.hoshi-profiles/`. Only explicit restore imports the root config.
+  Live dictionary configuration always comes from the effective profile.
+  DataStore holds update scheduling, last update time and the low-memory import
+  flag. These values stay out of the profile JSON.
 - `LocalAudioRepository` owns both private-copy and external-link imports, source
   settings and one serialized reusable session on the injected IO dispatcher.
   `LocalAudioSettingsViewModel` owns loading, progress, mutations and recoverable
@@ -662,8 +900,8 @@ and copying an asset snapshot creates independent template caches.
   calls the same native navigation entry as swipe/keys. Native selection and restore
   locks apply to every entry.
 - `ReaderProgressCount` is profile appearance state: Off, Characters or Pages.
-  Legacy visibility migrates before decoding in preferences, profile JSON and
-  backup reads; new fields win and only new fields are written. English retains
+  Profile reads, including restored backups, convert legacy visibility before
+  decoding. Explicit counts take priority. English retains
   estimated words, other languages characters, including continuous mode.
   `ReaderPageIndex` supplies one-based book/TOC chapter progress and row labels;
   percentages, statistics, contents summaries, jump input and durable positions
@@ -699,6 +937,11 @@ and copying an asset snapshot creates independent template caches.
   text height. The reader's back button matches its closed menu toggle in size
   and appearance. Material staggers its standard FAB menu items above the toggle.
   Books and Reader share their FAB components in `HoshiFabMenu.kt`.
+  The loading, empty and populated library share one search entry position
+  inside `MainTabScaffold`. The grid, snackbar and floating selection toolbar
+  follow the search keyboard. Reader controls and full-screen image menus
+  use `readerFabInsets` to combine physical cutouts with reader clearance
+  independently of document layout.
   Books uses the app's primary container for its closed toggle and items and primary
   for its open toggle. The reader scopes those roles to the effective paper and
   text colors, including custom palettes, independently of the active light/dark slot.
@@ -727,13 +970,33 @@ and copying an asset snapshot creates independent template caches.
   apply changes. Book-specific media, matching and transport actions belong to the reader.
   The Advanced TTS route hosts the same `TtsTabbedPanel` as the reader, with the
   global enable switch above it. The Settings host shows the tabs once TTS is enabled.
+  `TtsProviderPicker` owns one expanded sheet for source selection and configuration.
+  Keep its list state while `TtsSourceForm` edits a cloud provider or custom service.
+  Back and successful saves return to the caller, including direct entry from a
+  voice error. Keep credential drafts local to the editor and out of saved state.
   Sheet height controls how much content is visible. Forms use the same layout at
   every height and start with their tabs, content, or playback controls.
   Contents, Appearance, Sasayaki and TTS use `ReaderSheetTabPager` for tab taps and
   horizontal swipes. The strip follows the current page, and each page owns its vertical
-  scroll position. Contents and Sasayaki report the settled tab to the reader. The
-  Search page requests input focus when selected.
-  `ReaderSheetTabPager` confines swipe navigation to its page content. Inside a page,
+  scroll position. Contents and Sasayaki report the settled tab to the reader.
+  `ReaderGoToSheet` keeps book search in the sheet window. The search icon beside
+  Jump opens a top input with results below. Outside E-ink mode, only the header
+  participates in the shared bounds transition. The pager stays composed but
+  unmeasured during search, preserving the active tab and its scroll position.
+  `ReaderGalleryTab` uses one pager position for the preview, count, strip and
+  fullscreen selection. `ReaderWebViewStateHolder` owns the open image.
+  `ReaderFullscreenImageOverlay` uses a separate window above Contents so Back
+  returns to the mounted gallery. Opening from the page enters focus mode.
+  Raster gestures and the SVG WebView share `ReaderImageControls`. Only an
+  expanded action menu consumes Back before the viewer closes.
+  `ReaderSheetTabPager` confines swipe navigation to its page content.
+  `rememberReaderPagerSelection` uses the native Pager animation for adjacent
+  panel tabs and any Gallery thumbnail. E-ink and nonadjacent panel tabs jump
+  directly to the requested page.
+  `ReaderSheetControls.kt` provides `ReaderSheetSliderRow` for Appearance,
+  TTS and audiobook settings. Tick visibility is independent of step size.
+  `ReaderSheetIntegerSliderRow` previews drags locally, commits on release and
+  applies each button step to the latest value. Inside a page,
   `ReaderSheetSlider` gives track drags to the pager or list, handles track taps on
   release and gives thumb drags to Material. Outside the pager it uses the standard
   Material slider. The fixed audiobook timeline accepts drags across the whole track.
@@ -742,9 +1005,13 @@ and copying an asset snapshot creates independent template caches.
   chapter selection, jump action and position label (book progress or audio start time).
   The sheet window allows the moving sheet and reader to draw behind the system
   navigation bar and forwards page and volume keys to the active reader handler.
+  `ReaderHardwareKeyNavigation` handles volume key codes, including remapped
+  E-ink buttons, only when a configured action applies. Leave headset and
+  media keys to the system playback session.
   E-ink outlines enclose the handle's top safe-area padding, which still
   shrinks as Material moves the sheet below the status bar.
-  Audiobook imports lock sheet dismissal while their result is pending.
+  Font and audiobook imports use the shared blocking progress overlay without
+  changing panel height.
 - `ReaderPageCounter` reads the layout cache as soon as the viewport and layout
   are known, only in Pages and paginated modes; cache hits publish page progress
   before visible document restore. Only a cache miss waits for reader readiness
@@ -807,8 +1074,8 @@ and copying an asset snapshot creates independent template caches.
   than a runtime object's identity. Keep one latest layout per book, treat corrupt data as a miss,
   and exclude this rebuildable cache from backup/sync. Cache hits create no
   measurement WebView.
-- `ReaderParagraphSettingsMigration` converts legacy VN preferences and profile JSON
-  before enum decoding, including display migration/backup reads. New fields win,
+- `ReaderParagraphSettingsMigration` converts VN fields in profile JSON before enum
+  decoding, including display migration and restored backups. New fields win,
   only new fields are written, and blank-tap false is preserved. Paragraph layout
   fields reload content; animation/speed/blank-tap updates do not. Character-based
   bookmarks, highlights and sync formats are unchanged.
@@ -838,8 +1105,10 @@ and copying an asset snapshot creates independent template caches.
   local functions that capture changing values. Local function references can
   compare equal despite different captures, leaving `rememberUpdatedState` with
   a pre-load null statistics tracker or outdated settings.
-- `HoshiReaderWebView` installs one document-start preparation script when supported
-  and removes it on release. It defers book and chapter reader documents at the
+- `HoshiReaderWebView` and `ReaderPageMeasurer` use the same feature-checked
+  document-start script installation and removal in `ReaderWebAssets.kt`.
+  Each WebView owns one script and removes it on release. The script defers
+  book and chapter reader documents at the
   appassets origin, preserving the publisher's inline display property. Mode
   initialization resumes layout before measuring content geometry;
   the existing restore/visual-state gate still controls visibility. Unsupported
@@ -875,6 +1144,14 @@ and copying an asset snapshot creates independent template caches.
   scope once Android receives the request. Dismissal drops its reply without
   cancelling the job. Sentence audio is prepared independently for each request.
   Sasayaki clips use request-owned temporary files released after mining.
+- Reader, Dictionary search and Process Text use `AnkiViewModel.popupUiState`
+  to share the active profile's ordered term dictionary categories for exclusions
+  and duplicate previews. Anki settings use `uiState` without starting this scan.
+  `popup.js` derives escaped HTML ruby and bracketed readings from the same
+  segments. Duplicate checks and Show Notes share the first-field preview and
+  mining context. First-field previews and card creation resolve both selected
+  glossary and popup text fallbacks from the current selection. Prepare extra
+  definition and media inputs only for templates and fallbacks in use.
 - Anki word audio is loaded before the repository's write lock. HTTP downloads
   have four-second connection and read timeouts, a 15-second total timeout,
   and follow the caller's cancellation. The direct Android client lock covers
@@ -898,7 +1175,11 @@ and copying an asset snapshot creates independent template caches.
   keyboard and reveals the stored lookup history. Dictionary and external
   lookup retain tappable source text even when a successful query has no matches.
 - Ordinary Dictionary/Process Text queries ensure the existing native session is
-  ready; dictionary mutations rebuild it and profile identity changes invalidate it.
+  ready. The repository manages rebuilds for query-affecting mutations.
+  UI observers refresh lists only. Anki category edits leave the session intact.
+  The update service collects completed replacements, migrates references in
+  every profile even if a subsequent check is cancelled, and restricts glossary
+  template changes to term dictionaries. Profile changes invalidate readiness.
   `DictionaryRepository` captures one profile and its dictionary configuration for
   each rebuild, publishes that same identity with the ready session, and retries if
   the active profile changes during initialization. Committed manual and recommended
@@ -923,7 +1204,7 @@ and copying an asset snapshot creates independent template caches.
 | Area | Contract to preserve |
 | --- | --- |
 | Anki | All mining/media/duplicates go through `AnkiRepository` and its backend. `AnkiDroidBackendFactory` binds each operation to the profile-selected AnkiDroid or kuma3 client; its package, provider authority, database permission, media grants and intents must agree. Provider-returned note URIs contribute only their ID; rebuild subsequent URIs for the bound client. Changing clients invalidates deck/model bindings and cached lists; fetch writes and permission callbacks reject stale profile/connection identities (including client revisions). Stable format IDs cross popup bridges. Render active note fields before reading their dictionary media. AnkiConnect uses the repository's content-hashed cover names to check the remote collection and falls back to upload if lookup cannot confirm a match. `{sasayaki-audio}` is audiobook-only; `{sentence-audio}` uses an associated audiobook cue or, without an audiobook, enabled TTS. A missing audiobook cue must not silently fall back to TTS. |
-| Sync | Hoshi and TTU retain distinct provider protocols behind the shared transport/settings. `SyncStorage` applies atomic sidecar merges; Android-only profile/language/audio URI fields stay local. |
+| Sync | Hoshi and TTU retain distinct provider protocols behind the shared transport/settings. Reselecting the current provider preserves active transfers, upload sessions and caches. `SyncStorage` applies atomic sidecar merges; Android-only profile/language/audio URI fields stay local. |
 | Hoshi Drive state | State documents reference immutable generation files. Deletion wins within a generation; session deletions survive generations. Unknown versions block cursor advancement. Background work completes only after uploaded references are published. |
 | Hoshi metadata failures | `GoogleDriveClient` retries replay-safe Hoshi metadata requests after I/O failures with at most four exponential backoffs (1/2/4/8 seconds plus jitter), releasing the HTTP slot before waiting. Ambiguous POST creates are reconciled by the next sync pass, never blindly replayed. Exhausted metadata and payload network failures stay on the affected book/pass and preserve pending state/cursors without cancelling healthy payloads; authentication failures stop the transfer run, as do explicit stop/reset and format failures. TTU and payload retry policies are separate. |
 | Hoshi automatic retries | `GoogleDriveSyncManager.requestSync` gates new automatic requests through `DriveSyncRetry`; the first fresh network or native authorization-recovery failure per admitted request advances a monotonic deadline from 30 seconds exponentially to one hour. State checks, in-flight transfers and publication continue without consulting that deadline, so healthy uploaded references publish immediately. Failed book checks rejoin later state passes; failed payloads are not replayed within the same file pass. Manual requests and recovered network capabilities release the deadline immediately; successful idle completion resets outage history. Automatic diagnostics retain the first network failure and first authorization-recovery transition separately per outage. WorkManager owns persistent background retries and shares diagnostic suppression. |
@@ -931,13 +1212,13 @@ and copying an asset snapshot creates independent template caches.
 | Hoshi first attachment | Live named shelves count as local data even without books. A new association checks the Drive format and prompts before merging two libraries with data. If no choice is needed, clear stale deletion records before binding. Same-root verification keeps pending edits. Deleting an unattached book with sync disabled keeps live reading sessions and completion data. |
 | Hoshi file transport | `GoogleDriveFileTransfer` owns cancellable OkHttp payload I/O and resumable uploads; metadata and TTU stay on `GoogleDriveClient`. Socket and response I/O retain `DrivePayloadNetworkIOException` classification through credential redaction; upload source and download destination failures remain local errors. `GoogleDriveSyncManager` stages downloads under `files/.drive-downloads/` (excluded from Android backup and device transfer), removes abandoned parts before the first transfer of a process, and atomically moves validated downloads into the book directory with regular app ownership. `DriveUploadSessions` atomically persists local-only session capabilities in `noBackupFilesDir`, never diagnostics or backups. Resume queries the server offset; completed responses survive until local file references are saved. Payload requests start at 4 MiB and adapt from confirmed bytes / full request duration toward 30 seconds, aligned to 256 KiB within 256 KiB–8 MiB; network failures reduce the next chunk. Source versions, connection resets and removed books invalidate sessions. |
 | Hoshi EPUB downloads | A newer published EPUB in the same generation invalidates the previous published local copy even when the device misses the removal record. The state merge joins book work and stops the active reader before removing that copy. Bookshelf opens and resumed Reader routes check the stored file version before opening and download a known newer reference if needed. The manager parses the staged file outside the book storage lock. Publication validates the book identity, generation and file reference, writes chapter counts and translates the latest character bookmark to a chapter position while preserving its timestamp. Queued downloads and reader opens use this path. |
-| Hoshi transfer queue | `BookTransferScheduler` shares the configured 1–8 book slots across uploads, queued downloads and priority reader downloads; the default is 8 and saved choices take precedence. Reductions drain existing work. `SyncTransferTracker` accepts identity-checked byte callbacks, uses a monotonic clock, and the manager publishes every 500 ms only while active. UI progress and effective speed are per file: useful progress since this attempt’s starting offset / elapsed payload time, including confirmation and retry waits, excluding preparation and duplicate retransmitted bytes. In-flight progress is provisional and can roll back on recovery; 60 seconds without payload or acknowledgement progress yields zero. `SyncQueueAccounting` combines each file pass’s completed payloads with planned sizes and live bytes by file version, deduplicating priority downloads against queued work. Archive covers with reading sessions contribute while waiting through a read-only session check. Queue planning rechecks file-task ownership after storage reads and starts a new pass if the previous owner drained. Each direction sums active effective rates and estimates remaining time as soon as total bytes and a positive rate are known and work can proceed. Interrupted rows retain confirmed upload offsets or received download bytes in memory, outside aggregate progress, until retry, invalidation or stop/reset. A failed priority EPUB download retains its error on the interrupted payload for display, independent of background retry state and reader diagnostics. Sync settings and the grouped queue share this state. The manager exposes ownership of the state pass separately from overall sync activity. The settings entry and empty queue distinguish checking (including state publication) from other sync work. When transfers are present their progress stays visible, and an empty queue only claims completion after a successful state check and idle sync. |
+| Hoshi transfer queue | `BookTransferScheduler` shares the configured 1–8 book slots across uploads, queued downloads and priority reader downloads; the default is 8 and saved choices take precedence. Reductions drain existing work. `SyncTransferTracker` accepts identity-checked byte callbacks, uses a monotonic clock, and the manager publishes every 500 ms only while active. UI progress and effective speed are per file: useful progress since this attempt’s starting offset / elapsed payload time, including confirmation and retry waits, excluding preparation and duplicate retransmitted bytes. In-flight progress is provisional and can roll back on recovery; 60 seconds without payload or acknowledgement progress yields zero. `SyncQueueAccounting` combines each file pass’s completed payloads with planned sizes and live bytes by file version, deduplicating priority downloads against queued work. Archive covers with reading sessions contribute while waiting through a read-only session check. Queue planning rechecks file-task ownership after storage reads and starts a new pass if the previous owner drained. Each direction sums active effective rates and estimates remaining time as soon as total bytes and a positive rate are known and work can proceed. Interrupted rows retain confirmed upload offsets or received download bytes in memory, outside aggregate progress, until retry, invalidation or stop/reset. A failed priority EPUB download retains its error on the interrupted payload for display, independent of background retry state and reader diagnostics. Sync settings and the grouped queue share this state. The manager exposes ownership of the state pass separately from overall sync activity. Settings and the queue distinguish checking (including state publication) from other sync work. An empty queue only claims completion after a successful state check and idle sync. |
 | Authentication | Hoshi uses native Google authorization or browser PKCE; TTU keeps device-code auth. Native `hasResolution` preserves the connected flag as `RecoveryRequired`, allowing automatic and manual retries plus explicit recovery/sign-out actions; only explicit sign-out/provider replacement clears that native link. Browser tokens stay under `noBackupFilesDir`; credentials and token bodies must not enter diagnostics. `NativeDriveAuthorization` preserves SDK error codes/causes and safe consent, token-presence, Play Services and network flags when authorization fails or requires resolution; HTTP 401 token invalidation is recorded without its token. Never dump authorization results, Intents, accounts or scope contents. Build configuration is in VALIDATION. |
 | Reader sync | Flush pending local saves before reconciliation; suppress write-back during remote restore. `SyncStorage` reports audiobook changes against the persisted position/delay/rate under the storage lock; local snapshot echoes and timestamp-only updates must not seek live playback. Reader highlights refresh only when visible records change; reading back local snapshots or timestamps must not overwrite pending highlight edits in the UI. Remote deletion/replacement closes the reader after statistics/audio cleanup. |
 | Backup restore | `BackupSettingsView` coordinates `HoshiBackupRepository` with sync: stop sync before Books replacement, reset bookkeeping on success, disable sync on failure before restarting the manager. |
 | Playback | Sasayaki and TTS services own their Media3 player/session. Media3 manages foreground-service and notification lifecycle; controls use that session. Reader supplies presentation callbacks and explicit exit/stop. If the system stops the Sasayaki service while Reader is still attached, release the Media3 resources and pending transport work while retaining the attached controller, audio source, position and cue callbacks. The next explicit audio interaction connects to a new session. Playback and its notification start on explicit audio interaction. The Sasayaki process-local connection remains a documented refactor target. |
 | Audiobook playback sliders | Delay, speed, and gain apply live as their sliders move. Delay and speed previews stay out of progress saves until the gesture ends, then use the existing playback save path. Playback starts through Media3, and the enhancement binds when Media3 reports a valid audio session. Completing the gain gesture saves the device-local gain to the book playback sidecar under the book storage lock. Progress saves and cloud reconciliation preserve that field without putting it on the sync wire. |
-| Audiobook media controls | Sasayaki publishes standard previous/next commands in its Media3 player state so connected controllers retain both commands when the single-item audiobook timeline changes. The system media card uses the standard skip slots to keep their platform actions advertised. Standard skips and notification rewind/fast-forward all follow the configured Skip Action. |
+| Audiobook media controls | Sasayaki publishes standard previous/next commands in its Media3 player state so connected controllers retain both commands when the single-item audiobook timeline changes. The system media card uses the standard skip slots to keep their platform actions advertised. Standard skips and notification rewind/fast-forward all follow the configured Skip Action. The reader and audiobook panel display the controller's resolved `readerSkipSeconds` (null for cue navigation), including its fallback when no cues are available. |
 | Media metadata | TTS and Sasayaki publish book titles, 512 px book-cover thumbnails and up to 160 characters of the current sentence. Cover source inspection and thumbnail reads run on IO, with file fingerprints, per-playback reuse and generation checks rejecting late artwork after book switches. Sasayaki resolves media sentences from audio position minus subtitle delay independently of Reader cue presentation, including paused seeks, match refreshes and detached Reader callbacks; gaps clear the sentence. Metadata-only Media3 item replacements preserve the audio source and transport state. |
 | Reader presentation | `ReaderPlaybackPresentation` owns chapter/media traversal shared by Sasayaki/TTS. Reader interaction cancels pending presentation for both; TTS presentation is a child of playback, so abandoning an image/restore resumes speech while pausing playback cancels both. Late Reader callbacks require the presentation to remain active. TTS document restoration only highlights without navigating or revealing; playback and foreground resume may follow the sentence. Image holds require auto-scroll, including TTS background fallback. `ReaderLookupPauseState` owns lookup interruption/resume across popup replacement. |
 | Paragraph audio | `ReaderParagraphPlaybackState` rejects stale page queries by request/document/restore generation and retains manual cross-chapter direction. `SasayakiPlaybackController` owns the transient `SasayakiPageRange`, independent of audition stops. Every accepted page-cue query replaces the range, including chapter jumps, restore and reflow; passive updates neither seek nor change transport. Forward turns seek/play, backward turns seek paused, and empty pages pause without seeking. As on iOS, page range only defines a stop boundary: crossing its end pauses before cue dispatch; it must never filter cue display or following by membership or current time. Resuming after a page-end stop can follow into the next page. The boundary persists in the service when Reader detaches. Disabling page advance, leaving paragraph mode, changing books, clearing matches or seeking outside the range clears it. When Sasayaki following moves to another page, Reader refreshes that page's range without seeking or changing the playing/paused state; following within the same page adds no query. |
@@ -945,7 +1226,7 @@ and copying an asset snapshot creates independent template caches.
 | TTS text | `TtsBookRepository` extracts full chapter source. `TtsText`/dialogue/replacement transforms preserve source offsets and original Anki text. Block boundaries delimit quote pairing; inline nodes, line breaks and images retain the current paragraph context. Paragraph-local paired outer Japanese, curly and ASCII double quotes create separate playback units alongside existing sentence/block boundaries; nested quotes and ruby spans remain intact, unmatched openers are discarded at paragraph boundaries and cannot leak dialogue roles, and Latin-word apostrophes do not close dialogue. Optional clause splitting handles commas, semicolons, ellipses and clause dashes with short-fragment protection in TTS only; Sasayaki transcription and stored matches are independent. The immutable segmentation setting travels through chapter/selection/navigation reads and chapter cache keys. All units share navigation, prefetch and sentence-pause behavior. Replacements operate per playback unit; full selections/Anki exports retain their selected text across units. Synthesis/cache is owned by `TtsAudioRepository`; distinct playback requests share a two-slot budget, identical audio identities serialize through reference-counted key locks, and cache clearing drains writers while a generation/barrier rejects obsolete work. |
 | TTS transport | `TtsPlaybackController` queues ready units through `TtsPlaybackOutput` into the service-owned Media3 playlist, including ordinary chapter boundaries. Actual media transitions select the current unit; asynchronous Reader highlighting/following does not gate ordinary audio. Explicit sentence pauses and image holds remain barriers; `TtsBookRepository` retains trailing images and detects image-only intervening chapters. Queue exhaustion appends to the prepared player; manual navigation resets playback. Settings changes discard future units after reconciling the actual current token; segmentation changes capture the pending or reconciled source offset, pause, replace old position work and resolve the new cues without resuming. Reader cue preparation and WebView installation carry a generation to reject obsolete results, including a rapid switch back to identical cues; chapter extraction remains lazy until TTS starts. Other settings changes discard future units, and suspended prefetch rechecks its epoch and live queue tail before appending. Prefetch uses a bounded two-request pipeline within the configured sentence horizon, publishes results in source order without waiting for farther chapter discovery, and continues caching later units after a failed unit without skipping it in playback. |
 | TTS providers | `TtsRepository` combines persisted global settings with the effective profile content language (including book activation), independent of UI locale; writes capture the displayed language before suspension and transform the latest DataStore value. Legacy source routes migrate to Japanese, and source deletion/protocol replacement removes routes in all languages. `TtsEngineRouter` dispatches installed, online and custom engines from that snapshot. Raw online/custom catalogs retain locale metadata and use a versioned source/connection cache; device catalogs and automatic engine selection are language-specific. Filtering matches catalog languages (Microsoft's primary locale), normalizes regional/script tags and ISO aliases including zh/cmn/yue, and uses the selected matching locale for synthesis. Microsoft secondary locales are retained as capability metadata. Microsoft catalogs prefer LocalName, DisplayName and FriendlyName in that order for display, shorten the standard Edge FriendlyName format, and use ShortName as the selection and synthesis ID. OpenAI-compatible services permit unknown/manual voices; unavailable UI placeholders cannot become VITS speakers. Language participates in synthesis identity, cancels preview/discovery and pauses playback; unsupported style/role controls are normalized per request. Voice discovery is separate from synthesis; playback speed/prefetch/delay are separate from synthesis identity. Online/custom synthesis permits two concurrent calls; device TTS retains its engine serialization. Playback synthesis retries transient network/timeout/rate-limit failures at most twice with 500/1000 ms backoff and any longer server `Retry-After`, releasing request permits during waits; cancellation and permanent errors are not retried. A fully read HTTP 200 synthesis response with zero audio bytes contributes no file across playback, preview and export; Google envelopes must parse successfully before this check. Partial nonempty audio, malformed payloads, empty authorization/catalog responses and empty responses with other status codes remain errors; Edge and device TTS retain their existing completion rules. Empty file lists use the existing silent-unit playback traversal, while all-empty preview/export fails with `EmptyText`. Background failures retain diagnostic history. Disabling TTS cancels work without deleting configuration. |
-| Updates | Stable releases and manual previews have separate records/downloads. Each automatic stable check tries the primary API and mirror fallback before deciding whether to retry. Only transient API failures get one WorkManager retry per startup job or daily run. A rate limit from any failed source ends the round when no source succeeds. Diagnostics retain the original terminal failure once per round. Manual About checks run immediately and show full error details in a dialog. Preview build identity is the full commit SHA. Only the foreground About session that confirmed a preview download may turn its stored completion result into a failure dialog or automatic installer launch, matched by download ID. Component publication is independent of APK releases. |
+| Updates | Stable releases and manual previews have separate records/downloads. Stable checks select an exact versioned APK name in device ABI priority order. The stable manager serializes installed-APK cleanup with downloads. `UpdatePromptEvents` prepares the initial prompt key once on application IO. The prompt and update checks await that snapshot without blocking UI startup. Only the initial available release, a live automatic check or an existing downloaded APK can open the global prompt. Each automatic stable check tries the primary API and mirror fallback before deciding whether to retry. Only transient API failures get one WorkManager retry per startup job or daily run. A rate limit from any failed source ends the round when no source succeeds. Diagnostics retain the original terminal failure once per round. Manual About checks run immediately and show full error details in a dialog. Preview build identity is the full commit SHA. Only the foreground About session that confirmed a preview download may turn its stored completion result into a failure dialog or automatic installer launch, matched by download ID. Component publication is independent of APK releases. |
 
 ## Maintaining this map
 

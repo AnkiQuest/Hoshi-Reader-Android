@@ -9,7 +9,6 @@ import javax.inject.Singleton
 import moe.antimony.hoshi.R
 import moe.antimony.hoshi.di.IoDispatcher
 import moe.antimony.hoshi.dictionary.DictionaryRepository
-import moe.antimony.hoshi.dictionary.DictionaryCategory
 import moe.antimony.hoshi.dictionary.DictionaryType
 import moe.antimony.hoshi.features.audio.LocalAudioFile
 import moe.antimony.hoshi.features.audio.LocalAudioRepository
@@ -249,12 +248,21 @@ internal class AnkiRepository(
     val profileSettings = settingsRepository.profileSettings
     val profileIds: Flow<String> = settingsRepository.profileIds
 
-    val excludedDictionaries: Flow<List<String>> = combine(settings, dictionaryChangeVersions) { _, _ ->
-        loadTermDictionaries().filter { it.category == DictionaryCategory.Exclude }.map { it.name }
+    val popupTermDictionaries: Flow<List<AnkiTermDictionary>> = combine(settings, dictionaryChangeVersions) { _, _ ->
+        loadTermDictionaries()
     }.flowOn(Dispatchers.IO).distinctUntilChanged()
 
     suspend fun updateSettings(transform: (AnkiSettings) -> AnkiSettings) {
         settingsRepository.update(transform)
+    }
+
+    suspend fun updateTemplate(
+        profileId: String,
+        format: AnkiCardFormat,
+        field: String?,
+        value: String,
+    ) {
+        settingsRepository.updateIfCurrent(profileId) { it.withTemplate(format, field, value) }
     }
 
     fun isAnkiDroidAvailable(client: AnkiDroidClient = AnkiDroidClient.AnkiDroid): Boolean =
@@ -351,13 +359,8 @@ internal class AnkiRepository(
                 }
             current.copy(
                 cardFormats = formats,
-                selectedDeckId = selectedDeck.id,
-                selectedDeckName = selectedDeck.name,
-                selectedNoteTypeId = selectedNoteType.id,
-                selectedNoteTypeName = selectedNoteType.name,
                 availableDecks = decks,
                 availableNoteTypes = noteTypes,
-                fieldMappings = formats.first().fieldMappings,
             )
         }
         if (!applied) throw CancellationException("Anki configuration target changed")
@@ -398,7 +401,7 @@ internal class AnkiRepository(
         context: AnkiMiningContext,
         decks: List<AnkiDeck>,
         noteTypes: List<AnkiNoteType>,
-        formatId: String? = null,
+        formatId: String,
         onSynchronizationFailure: (Throwable) -> Unit = { error ->
             ErrorDiagnosticEvents.buffer.record(UiText.Resource(R.string.anki_sync_failed), error)
         },
@@ -408,7 +411,7 @@ internal class AnkiRepository(
         if (expectedTarget != null && expectedTarget != snapshot.miningTarget) return@withContext false
         val settings = snapshot.settings
         val termDictionaries = loadTermDictionaries()
-        val format = settings.resolveAnkiCardFormat(formatId) ?: return@withContext false
+        val format = settings.cardFormat(formatId) ?: return@withContext false
         val connectTarget = snapshot.connectionTarget
         val isConnect = settings.backendKind == AnkiBackendKind.AnkiConnect
         val directBackend = if (isConnect) null else activeBackendOrError(settings).getOrThrow()
@@ -416,20 +419,21 @@ internal class AnkiRepository(
         if (directBackend?.checkAvailability() == false) return@withContext false
         val availableDecks = if (isConnect) settings.availableDecks else decks.ifEmpty { directBackend!!.fetchDecks() }
         val availableNoteTypes = if (isConnect) settings.availableNoteTypes else noteTypes.ifEmpty { directBackend!!.fetchNoteTypes() }
-        val deck = availableDecks.firstOrNull { it.id == format.selectedDeckId }
-            ?: format.selectedDeckName?.let { name -> availableDecks.firstOrNull { it.name == name } }
+        val deck = format.deckIn(availableDecks)
             ?: return@withContext false
-        val noteType = availableNoteTypes.firstOrNull { it.id == format.selectedNoteTypeId }
-            ?: format.selectedNoteTypeName?.let { name -> availableNoteTypes.firstOrNull { it.name == name } }
+        val noteType = format.noteTypeIn(availableNoteTypes)
             ?: return@withContext false
         val fieldMappings = format.fieldMappings.activeAnkiFieldMappings(noteType)
         val payload = runCatching { AnkiMiningPayload.fromJson(rawPayload) }.getOrNull()
             ?: return@withContext false
-        val needsCover = fieldMappings.referencesAnkiHandlebar("{book-cover}")
-        val needsSasayakiAudio = fieldMappings.referencesAnkiHandlebar("{sasayaki-audio}")
-        val needsSentenceAudio = !context.sentenceAudioSuppressed && fieldMappings.referencesAnkiHandlebar("{sentence-audio}")
+        val hasSelectedGlossary = AnkiHandlebarRenderer.hasSelectedGlossary(payload)
+        fun needs(token: String) = fieldMappings.values.handlebarUsage(token, settings)
+            .needed(payload.popupSelectionText.isNotEmpty(), hasSelectedGlossary)
+        val needsCover = needs("{book-cover}")
+        val needsSasayakiAudio = needs("{sasayaki-audio}")
+        val needsSentenceAudio = !context.sentenceAudioSuppressed && needs("{sentence-audio}")
         if (needsSentenceAudio && context.sentenceAudioPath.isNullOrBlank()) return@withContext false
-        val needsAudio = fieldMappings.referencesAnkiHandlebar("{audio}")
+        val needsAudio = needs("{audio}")
         val wordAudio = payload.audio.takeIf { needsAudio && it.isNotBlank() }?.let { prepareWordAudio(it) }
 
         suspend fun renderNote(activeBackend: AnkiNoteMedia): RenderedAnkiNote? {
@@ -467,6 +471,7 @@ internal class AnkiRepository(
                     payload = mediaPayload,
                     context = mediaContext,
                     selectedGlossaryFallback = settings.selectedGlossaryFallback,
+                    popupSelectionTextFallback = settings.popupSelectionTextFallback,
                     termDictionaries = termDictionaries,
                 )
             }
@@ -485,6 +490,7 @@ internal class AnkiRepository(
                 payload = mediaPayload,
                 context = mediaContext,
                 selectedGlossaryFallback = settings.selectedGlossaryFallback,
+                popupSelectionTextFallback = settings.popupSelectionTextFallback,
                 termDictionaries = termDictionaries,
             ).split(Regex("\\s+")).filter { it.isNotBlank() }.toSet()
             return RenderedAnkiNote(fields, tags)
@@ -535,6 +541,7 @@ internal class AnkiRepository(
         noteTypes: List<AnkiNoteType>,
         expectedTarget: AnkiMiningTarget? = null,
         probeConnect: Boolean = false,
+        termDictionaries: List<AnkiTermDictionary>? = null,
     ): Map<String, AnkiDuplicateState> = withContext(io) {
         val snapshot = profileSettings.first()
         if (expectedTarget != null && snapshot.miningTarget != expectedTarget) return@withContext emptyMap()
@@ -558,13 +565,16 @@ internal class AnkiRepository(
             availableNoteTypes = noteTypes.ifEmpty { activeBackend.fetchNoteTypes() }
         }
         val pending = if (isConnect) queue.notes.value else emptyList()
+        val preview = AnkiHandlebarRenderer.previewValues(
+            valuesByHandlebar, settings.popupSelectionTextFallback, settings.selectedGlossaryFallback,
+        ) {
+            termDictionaries ?: loadTermDictionaries()
+        }
         settings.cardFormats.associate { format ->
-            val deck = availableDecks.firstOrNull { it.id == format.selectedDeckId }
-                ?: format.selectedDeckName?.let { name -> availableDecks.firstOrNull { it.name == name } }
-            val noteType = availableNoteTypes.firstOrNull { it.id == format.selectedNoteTypeId }
-                ?: format.selectedNoteTypeName?.let { name -> availableNoteTypes.firstOrNull { it.name == name } }
-            val firstFieldHandlebar = noteType?.fields?.firstOrNull()?.let(format.fieldMappings::get)
-            val key = firstFieldHandlebar?.let(valuesByHandlebar::get).orEmpty()
+            val deck = format.deckIn(availableDecks)
+            val noteType = format.noteTypeIn(availableNoteTypes)
+            val template = noteType?.fields?.firstOrNull()?.let(format.fieldMappings::get)
+            val key = template?.let { AnkiHandlebarRenderer.previewKey(it, preview) }.orEmpty()
             val state = if (deck == null || noteType == null || key.isBlank()) {
                 AnkiDuplicateState(false, false)
             } else {
@@ -594,52 +604,31 @@ internal class AnkiRepository(
         valuesByHandlebar: Map<String, String>,
         decks: List<AnkiDeck>,
         noteTypes: List<AnkiNoteType>,
+        termDictionaries: List<AnkiTermDictionary>? = null,
     ): Boolean = withContext(Dispatchers.IO) {
         val settings = settings.first()
-        val format = settings.resolveAnkiCardFormat(formatId) ?: return@withContext false
+        val format = settings.cardFormat(formatId) ?: return@withContext false
         val activeBackend = activeBackendOrError(settings).getOrThrow()
         if (!activeBackend.checkAvailability()) return@withContext false
         val availableDecks = decks.ifEmpty { activeBackend.fetchDecks() }
         val availableNoteTypes = noteTypes.ifEmpty { activeBackend.fetchNoteTypes() }
-        val deck = availableDecks.firstOrNull { it.id == format.selectedDeckId }
-            ?: format.selectedDeckName?.let { name -> availableDecks.firstOrNull { it.name == name } }
+        val deck = format.deckIn(availableDecks)
             ?: return@withContext false
-        val noteType = availableNoteTypes.firstOrNull { it.id == format.selectedNoteTypeId }
-            ?: format.selectedNoteTypeName?.let { name -> availableNoteTypes.firstOrNull { it.name == name } }
+        val noteType = format.noteTypeIn(availableNoteTypes)
             ?: return@withContext false
         val firstField = noteType.fields.firstOrNull() ?: return@withContext false
-        val handlebar = format.fieldMappings[firstField] ?: return@withContext false
-        val key = valuesByHandlebar[handlebar].orEmpty()
+        val template = format.fieldMappings[firstField] ?: return@withContext false
+        val preview = AnkiHandlebarRenderer.previewValues(
+            valuesByHandlebar, settings.popupSelectionTextFallback, settings.selectedGlossaryFallback,
+        ) {
+            termDictionaries ?: loadTermDictionaries()
+        }
+        val key = AnkiHandlebarRenderer.previewKey(template, preview)
         if (key.isBlank()) return@withContext false
         activeBackend.openNotes(
             deck = deck,
             noteType = noteType,
             key = key,
-            duplicateScope = settings.duplicateScope,
-            checkDuplicatesAcrossAllModels = settings.checkDuplicatesAcrossAllModels,
-        )
-    }
-
-    suspend fun isDuplicate(
-        expression: String,
-        decks: List<AnkiDeck>,
-        noteTypes: List<AnkiNoteType>,
-    ): Boolean = withContext(Dispatchers.IO) {
-        val settings = settings.first()
-        val activeBackend = activeBackendOrError(settings).getOrElse { return@withContext false }
-        val availableNoteTypes = noteTypes.ifEmpty { activeBackend.fetchNoteTypes() }
-        val availableDecks = decks.ifEmpty { activeBackend.fetchDecks() }
-        val deck = availableDecks.firstOrNull { it.id == settings.selectedDeckId }
-            ?: settings.selectedDeckName?.let { name -> availableDecks.firstOrNull { it.name == name } }
-            ?: return@withContext false
-        val noteTypeId = settings.selectedNoteTypeId
-            ?: settings.selectedNoteTypeName?.let { name -> availableNoteTypes.firstOrNull { it.name == name }?.id }
-            ?: return@withContext false
-        val noteType = availableNoteTypes.firstOrNull { it.id == noteTypeId } ?: return@withContext false
-        activeBackend.isDuplicate(
-            deck = deck,
-            noteType = noteType,
-            key = expression,
             duplicateScope = settings.duplicateScope,
             checkDuplicatesAcrossAllModels = settings.checkDuplicatesAcrossAllModels,
         )
@@ -750,20 +739,6 @@ internal class AnkiRepository(
         }
 }
 
-private fun AnkiSettings.resolveAnkiCardFormat(formatId: String?): AnkiCardFormat? {
-    if (formatId != null) return cardFormats.firstOrNull { it.id == formatId }
-    return cardFormats.firstOrNull() ?: AnkiCardFormat(
-        id = "legacy",
-        name = "Default",
-        selectedDeckId = selectedDeckId,
-        selectedDeckName = selectedDeckName,
-        selectedNoteTypeId = selectedNoteTypeId,
-        selectedNoteTypeName = selectedNoteTypeName,
-        fieldMappings = fieldMappings,
-        tags = tags,
-    )
-}
-
 internal suspend fun readAnkiAudioBytes(
     url: String,
     readLocalAudio: suspend (LocalAudioFile) -> ByteArray?,
@@ -819,30 +794,6 @@ private const val TAG = "AnkiRepository"
 private fun logAnkiFetchFailure(message: String, error: Throwable) {
     runCatching { Log.w(TAG, message, error) }
 }
-
-internal fun selectDeckAfterFetch(
-    decks: List<AnkiDeck>,
-    current: AnkiSettings,
-): AnkiDeck =
-    decks.firstOrNull { it.id == current.selectedDeckId }
-        ?: current.selectedDeckName?.let { name -> decks.firstOrNull { it.name == name } }
-        ?: decks.firstOrNull { !it.name.equals("Default", ignoreCase = true) }
-        ?: decks.first()
-
-internal fun selectNoteTypeAfterFetch(
-    noteTypes: List<AnkiNoteType>,
-    current: AnkiSettings,
-): AnkiNoteType =
-    noteTypes.firstOrNull { it.id == current.selectedNoteTypeId }
-        ?: current.selectedNoteTypeName?.let { name -> noteTypes.firstOrNull { it.name == name } }
-        ?: noteTypes.firstOrNull { AnkiFieldTemplates.matches(it) }
-        ?: noteTypes.first()
-
-internal fun fieldMappingsAfterFetch(
-    selectedNoteType: AnkiNoteType,
-    current: AnkiSettings,
-): Map<String, String> =
-    AnkiFieldTemplates.applyDefaultsIfUnmapped(selectedNoteType, current.fieldMappings)
 
 sealed interface AnkiFetchResult {
     data class Success(
