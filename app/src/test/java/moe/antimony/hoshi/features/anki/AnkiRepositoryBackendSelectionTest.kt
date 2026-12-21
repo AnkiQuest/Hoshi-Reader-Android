@@ -170,6 +170,50 @@ class AnkiRepositoryBackendSelectionTest {
         assertEquals(listOf("error"), reopened.queuedNotes.value.map { it.word })
     }
 
+    @Test fun lostReplyWithDuplicatesAllowedDoesNotCreateAnotherNote() = runBlocking {
+        val settings = offlineSettings()
+        settings.update { it.copy(allowDupes = true) }
+        val created = mutableListOf<String>()
+        val backend = AnkiConnectBackend("https://anki.example.com", AnkiConnectTransport { _, body, _ ->
+            val request = Json.parseToJsonElement(body).jsonObject
+            when (val action = request.getValue("action").jsonPrimitive.content) {
+                "version" -> """{"result":6,"error":null}"""
+                "addNote" -> {
+                    val note = request.getValue("params").jsonObject.getValue("note").jsonObject
+                    val word = note.getValue("fields").jsonObject.getValue("Front").jsonPrimitive.content
+                    assertEquals("true", note.getValue("options").jsonObject.getValue("allowDuplicate").jsonPrimitive.content)
+                    created += word
+                    if (word == "unknown" && created.count { it == word } == 1) {
+                        throw java.io.IOException("note committed but reply lost")
+                    }
+                    """{"result":123,"error":null}"""
+                }
+                else -> error(action)
+            }
+        })
+        val root = Files.createTempDirectory("hoshi-anki-queue-test").toFile()
+        val first = repository(settingsRepository = settings, ankiConnectBackendFactory = { _, _ -> backend }, cacheDir = root)
+        for (word in listOf("unknown", "unsent")) {
+            assertTrue(first.mineEntry("""{"expression":"$word"}""", AnkiMiningContext(""), emptyList(), emptyList(), "fixture"))
+        }
+        first.sendQueuedNotes()
+        assertEquals(listOf("unknown"), created)
+        assertTrue(first.queuedNotes.value.first().addStarted)
+        assertFalse(first.queuedNotes.value.last().addStarted)
+
+        val reopened = repository(settingsRepository = settings, ankiConnectBackendFactory = { _, _ -> backend }, cacheDir = root)
+        reopened.sendQueuedNotes()
+        assertEquals(listOf("unknown", "unsent"), created)
+        val held = reopened.queuedNotes.value.single()
+        assertEquals("unknown", held.word)
+        assertTrue(held.addStarted)
+
+        // Reopening or repeatedly invoking the automatic sender must not replay it.
+        assertFalse(reopened.sendQueuedNotes())
+        assertEquals(listOf("unknown", "unsent"), created)
+        assertEquals(held.id, reopened.queuedNotes.value.single().id)
+    }
+
     @Test fun switchingDestinationDuringUploadStopsTheBatchAndMediaSurvivesUntilRemoval() = runBlocking {
         val settings = offlineSettings(mapOf("Front" to "{expression}", "Audio" to "{sentence-audio}"))
         val audio = Files.createTempFile("hoshi-queue-test", ".mp3").toFile().apply { writeBytes(byteArrayOf(1, 2, 3)) }
