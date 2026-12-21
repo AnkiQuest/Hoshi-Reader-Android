@@ -7,15 +7,19 @@ Release notes before v1.3.0 are in [CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md).
 
 ### Added
 
+- In **Settings → Advanced → URL Scheme & External Lookup**, choose a profile and where results appear, copy or test the lookup link, and learn how to look up text from other apps.
 - In **Diagnostics**, tap **Copy all** to copy one record and its full saved stack trace, even when the preview is shortened.
 - Diagnostic details and exports show the recorded app and device versions for crashes and runtime errors when available, and the current versions for other process exits.
 - Hold and drag the reader’s progress bar to preview destinations and chapter titles, including illustrated chapter openers, or hide it under **Appearance → Progress**.
 - In paginated reading, choose **Curl**, **Card** or **Off** under **Appearance → Layout** for page turns within and between chapters, flick again to speed up a turn, or swipe back to reverse it. ([#91](https://github.com/HuangAntimony/Hoshi-Reader-Android/issues/91))
+- In **Paragraph Mode**, turn off **Center Text** under **Appearance → Layout** to start short passages at the left in horizontal writing or at the top in vertical writing.
+- Japanese lookups now recognize historical spellings (思ふ → 思う) and emphatic negatives (聞きやしない → 聞く).
 - In Anki card formats, search and insert handlebars into fields and tags, replace selected text, and tap an info icon to see what a handlebar adds to the card.
 - Use `{furigana}` to show readings above kanji on Anki cards, or keep `{furigana-plain}` for readings in brackets.
 - In **Settings → Anki → Advanced**, choose what `{popup-selection-text}` inserts when you haven’t selected text in the lookup popup.
 - Create AnkiConnect cards while the server is offline, then tap the **Send Now** row or remove individual cards in **Settings → Anki → Waiting to Send**.
 - Choose **Grid**, **List**, or **Spines** in **Library view**, and swipe across spines to preview covers.
+- Enable **Volume Keys Page Through Library** in **Settings → Behavior** to page through books, shelves and search results, picking up at the first row cut off at the bottom or moving one row at a time when a row is too tall to fit.
 - Browse automatically grouped **Series** that follow your library sort, with recognized volume numbers shown on book spines.
 - Find and name series with keyboard language hints from your profile, clear the filter with ×, edit volume labels, assign several books to a series at once, and remove series while keeping their books.
 - Long-press and drag books to set a custom shelf order that syncs with Hoshi Drive, or long-press the shelf in **Books** or search results and choose **Restore library order**.
@@ -35,12 +39,14 @@ Release notes before v1.3.0 are in [CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md).
 - Switch tabs from any Settings page and return to the same page when you switch back.
 - Tap the active **Books**, **Statistics** or **Settings** tab to return to where you left off on its main page.
 - Related settings appear in groups, with arrows for subpages and external link icons for browser links.
+- In E-ink mode, each group of rows in Settings and the reader has a single rounded outline and inset dividers.
 - Find **Report an Issue** under **Hoshi Reader Android** in **Settings → About**.
-- In **Settings → Advanced**, **Syncing** and **Backup** appear together, followed by separate groups for **Book Cover Lock Screen** and **Language**.
+- In **Settings → Advanced**, **Syncing** and **Backup** appear together, with **Book Cover Lock Screen** and **Language** in separate groups.
 - **Settings → Behavior** groups volume key shortcuts, reading options and app preferences separately.
 - Simple edit dialogs use a filled **Save** button and a text **Cancel** button, with destructive actions in the theme’s warning color.
 - Anki templates and TTS pronunciation rules open full screen on narrow screens or in a centered dialog on wider screens, with **✓** to save and **×** to close.
 - In **TTS**, choose sources and voices from grouped lists, preview voices without selecting them, and tap a pronunciation rule to edit it.
+- **TTS** remembers your last source for each language and restores that source’s voices, speech rate, playback speed, pitch, preloading and pauses when you switch back.
 - If you close a TTS rule with unsaved edits, you can return to the form or discard the changes.
 - In **TTS → Source**, edit cloud providers and self-hosted services in the same panel and return to your place in the list after saving or going back.
 - Choose **Cancel** or **Delete** before removing a dictionary, a custom pronunciation rule, a reading session or a saved highlight from **Contents → Highlights**.
@@ -63,7 +69,8 @@ Release notes before v1.3.0 are in [CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md).
 - Outside E-ink mode, an animated shape appears when a book or page takes a moment to load, and downloads, imports and transcription use wavy progress bars.
 - When you first open **Statistics**, charts appear once your reading totals are ready.
 - Open **Settings → Statistics** to edit the daily reset time and recording preferences, and tap a book in **Statistics** to see its reading records.
-- In **Settings → Dictionaries**, the floating **+** imports dictionaries, hides as you scroll down and returns as you scroll up.
+- In **Settings → Dictionaries**, tap the floating **+** to import dictionaries.
+- The floating **+** buttons in **Books**, **Dictionaries** and **Profiles** share the same size and motion, hiding as you scroll down and returning as you scroll up.
 - In **Dictionaries**, find **Custom CSS** directly above **Settings**, between downloads and updates.
 - The last dictionary update date and time appear below **Last Update**.
 - During imports in Books and Settings, the progress overlay blocks tab switches and back navigation and dims the screen except in E-ink mode.
@@ -75,7 +82,7 @@ Release notes before v1.3.0 are in [CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md).
 - Tapping the reader menu button opens or closes its shortcuts one by one, and choosing a shortcut closes the menu immediately as its panel opens.
 - The reader menu shows a list for **Contents**, a speaking person for text-to-speech and headphones for audiobooks.
 - Playback buttons distinguish sentence jumps from timed skips, with the interval on the buttons for 5, 10 and 30 seconds.
-- In E-ink mode, the floating menus in Books and the reader use outlined buttons and a solid close button.
+- In E-ink mode, floating buttons use black and white, with bold outlines on the floating **+** in **Books**, **Dictionaries** and **Profiles** and solid close buttons in floating menus.
 - With E-ink mode off, text behind the reader’s top and bottom controls gradually softens and fades into the paper color.
 - The title at the top of the reader uses larger, bolder type and stronger contrast in the built-in palettes.
 - On phones, **Appearance**, **Theme** and playback settings use the same side margins in the reader and Settings, and each **Appearance** tab ends with its last setting.
@@ -94,9 +101,12 @@ Release notes before v1.3.0 are in [CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md).
 - Tap a full-screen illustration to hide or show the buttons, which also hide automatically when you zoom in.
 - Double-tapping a full-screen image now animates the zoom unless E-ink mode is on.
 - Drag any edge of a zoomed image toward the center to read text near a camera cutout or curved screen edge.
+- In paginated reading, illustrations are now centered when they have a page to themselves.
 - Tap an illustration on the reading page to open it full screen and return to the page in focus mode.
 - Scroll through the current session, today’s totals and all-time totals in a single reader Statistics panel.
-- Contents opens full screen with a shorter pause for long chapter lists. As you drag it down, Gallery previews keep their size. Other reader panels open at half height and keep their controls in place as you expand them. Sideways swipes keep the panel at its current height, and a long downward swipe from the top of the content can close it.
+- Contents opens full screen with a shorter pause for long chapter lists, and Gallery previews keep their size as you drag the panel down.
+- Other reader panels open fully in short windows and at half height in taller ones, keeping the same layout as you expand them.
+- Sideways swipes keep the reader panel at its current height, and a long downward swipe from the top of the content can close it.
 - Font and audiobook import progress stays visible even when the reader panel is only halfway open.
 - Edit a reading session in a centered dialog that keeps the background undimmed in E-ink mode.
 - In E-ink mode, opening **Library view** leaves the background undimmed.
@@ -111,6 +121,7 @@ Release notes before v1.3.0 are in [CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md).
 - Swipe across a settings slider inside a tab to switch tabs, drag its handle to adjust the value, or tap its track to set it directly.
 - In **Appearance**, + and − adjust font size and margins one step at a time.
 - When you tap a word in the reader, the first dictionary definition appears while the rest of the entry loads, and tapping another word while the popup is open switches to it sooner.
+- With **Volume Keys Navigate Popup Terms** on, you can also jump between dictionary definitions after tapping a kanji in the reader’s lookup popup.
 - In **Books**, tap the magnifying glass at the top left to search the library and see matches grouped by shelf or series in your chosen layout.
 - Get a keyboard language suggestion from your profile when searching the library or inside a book, naming books or shelves, or editing custom pronunciations.
 - The **Dictionary** search bar stays at the top and expands on focus in narrow windows.
@@ -118,7 +129,10 @@ Release notes before v1.3.0 are in [CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md).
 - **Library view** and multi-select stay at the top right as you browse books, open a shelf or series, and search.
 - During multi-select, **Select all** replaces the sliders and you can keep searching.
 - Tap **+** at the bottom of **Books** or in the side rail to add books or create a shelf.
-- Once you select a book, a floating toolbar shows the selected count and batch actions at the bottom or opposite the side rail on wide screens.
+- When you page through **Books** with the volume keys, the floating **+** stays hidden until you reach the top or scroll back by touch.
+- If your library fits on one screen but the floating **+** covers the last row, swipe up or use the next-page volume key to hide it.
+- At the end of **Books**, the last row stays in place when the selection toolbar replaces the bottom navigation bar.
+- Once you select a book, a floating toolbar shows the selected count and batch actions at the bottom or opposite the side rail on wide screens, with an outlined, page-colored background in E-ink mode.
 - Select books across shelves and search results to move them, set a series, mark them as read or unread, or delete them together.
 - Import files or folders directly into a custom shelf with **+**, or create a destination shelf from **Move**.
 - **Library view** settings apply immediately, with buttons for ascending or descending order and switches to hide the **Series** and **Completed** sections.
@@ -126,6 +140,7 @@ Release notes before v1.3.0 are in [CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md).
 - The library uses tighter rows, stacked covers for shelves and series, and three grid columns on more mid-sized screens.
 - E-ink mode uses flat covers and outlined spine progress bars, and previews dragged shelves and books in their destination slots.
 - Long-press a book to see its full preview and action menu even when it’s partly offscreen, with both the angled cover and spine visible in **Spines** view.
+- **Dictionary** groups your last 1,000 distinct searches by day and lists older searches without dates under **Earlier**.
 - Clear the Dictionary query to type again while keeping the definition, or close search to return to lookup history.
 - Long-press and drag shelves, dictionaries, or word audio sources to reorder them, and swipe a dictionary to reveal **Delete**.
 - Tap anywhere on **Import android.db** in Word audio to choose how to import the database.
@@ -133,10 +148,11 @@ Release notes before v1.3.0 are in [CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md).
 - Open **Add Source** at the top of Word audio to enter a name and URL, with a message if the URL is already in use.
 - The custom pronunciation list keeps a labeled **Add replacement** button after you add your first entry.
 - Tap anywhere on **Duplicate This Format** in Anki or **Copy code** during Google Drive authorization.
-- **Create Profile** appears as a text button in the profile list.
+- In **Settings → Profiles**, tap the floating **+** to create a profile without scrolling to the end of the list.
 
 ### Fixed
 
+- In E-ink mode, opening a confirmation, alert or edit dialog no longer dims the screen behind it.
 - You can retry a failed EPUB import without the app reporting success while the book file is still missing.
 - Selecting the current sync provider again keeps transfers running and preserves upload progress.
 - Anki tags and fallback choices keep working when a dictionary changes its name during an update.
@@ -153,8 +169,11 @@ Release notes before v1.3.0 are in [CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md).
 - Standalone illustrations use the available width in vertical reading without inserting an extra blank page.
 - After you go back to an earlier reading position and turn a page or scroll, the reader clears the old forward history.
 - A continuous scroll gesture that returns to where it started no longer triggers a tap.
+- In **Paragraph Mode** with **Tap Blank Area to Advance** on, tapping a blank area outside a lookup popup closes it without turning the page.
+- You can now swipe across the top of a lookup popup to close it when the word fits beside the buttons.
 - Going back after a dictionary link opens another word keeps each lookup's entries with the correct word.
 - The Dictionary tab reloads the latest lookup if Android stops its WebView renderer.
+- Some Yomitan dictionaries showed links in the same color as body text or lost their tag backgrounds and borders.
 - Hoshi Drive setup recognizes empty shelves as library data and protects a newly connected library from old local deletion records during automatic setup.
 - The library stays visible while you import, export or delete books, and shelf edits, downloads and local-copy removals update in place.
 - EPUB imports prefer creators tagged as authors, and older local books recover missing authors where possible.
@@ -169,6 +188,7 @@ Release notes before v1.3.0 are in [CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md).
 - With **Split into short clauses** enabled, text-to-speech also splits at ellipses and long dashes.
 - When a word has multiple pronunciations, local audio lookup prefers recordings that match the dictionary reading and still honors the priority of sources that list only spellings.
 - If Android stops audiobook playback in the background, you can resume in the open book with sentence underlining and automatic page turns working again.
+- The current audiobook sentence stays highlighted when you change the font size, margins or writing direction, even while playback is paused.
 - Transcription can start on M4B audiobooks with a damaged first audio frame, keeping subtitles in sync with the narration. ([#183](https://github.com/HuangAntimony/Hoshi-Reader-Android/issues/183))
 
 ## [v1.5.0] - 2026-11-10
