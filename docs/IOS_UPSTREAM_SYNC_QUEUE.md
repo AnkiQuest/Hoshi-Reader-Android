@@ -33,39 +33,23 @@ Status: Open
 
 **Validation** Compare painted WebView frames for both writing directions, ruby, light and dark themes, E-ink, TTS and audiobook playback. Check line placement while scrolling and after reflow. In continuous vertical text, ruby in the first column can extend past the body viewport and put the entire E-ink line outside `applyReaderHighlightClip`.
 
-### 2. Sasayaki timing and media controls
+### 2. Sasayaki image hold timing
 
-Status: Open
+Status: Deferred to avoid extra WebView work between sentences.
 
-**Commits** `7168179`, `0d77652`, `e74cd74`
+**Commits** `0d77652`
 
-**Dependency and value** Use the existing playback service, audio metadata parser and aligner. Each behavior can be validated independently.
+**Dependency and value** Keep the beginning of a sentence audible after an illustration without adding a second layout query for ordinary cues.
 
-**iOS behavior** System media controls show the current chapter, preferring embedded audio chapters and falling back to the cue's EPUB chapter. Image holds can start just before the next cue and resume at its start if playback overshot. Chapter probes reject ambiguous repeated openings.
+**iOS behavior** During a gap, the player looks up the first image between matched sentences up to 150 ms before the next cue. After the hold it seeks back if playback passed the cue start.
 
-**Android current gap** `SasayakiPlaybackServiceRuntime` publishes the book and current sentence. The chapter metadata parsed by `SasayakiAudioRepository` is used in the Reader sheet only. `SasayakiPlaybackEventCoordinator.updateCue` detects image-hold targets when the next cue has arrived, and `SasayakiPlaybackController.resumeAfterAutoPageHold` resumes without correcting overshoot. `NakuruTranscriptAligner` can still accept a later exact match for a repeated opening when sequential anchors give insufficient evidence.
+**Android current gap** `SasayakiPlaybackEventCoordinator.updateCue` dispatches the cue when it arrives. `ReaderPlaybackPresentation` visits media stops in the rendered pages, including multiple illustrations across chapters. `SasayakiPlaybackController.resumeAfterAutoPageHold` resumes at the paused position.
 
-**Suggested slice** Feed chapter titles into the media session, add image-hold look-ahead and seek correction, and guard the ambiguous opening probe while preserving existing long lead-in handling.
+**Suggested slice** If revisited, preserve Android's layout-based stops and repeated-image filtering. Android-generated subtitle and transcription matches do not populate the iOS image index.
 
-**Validation** Use `SasayakiAudioRepositoryTest`, `ReaderPlaybackPresentationTest` and `NakuruTranscriptAlignerTest`. Cover embedded and TOC fallback titles, seeks, early/late image holds across chapters, and repeated openings with and without reliable anchors.
+**Validation** Compare WebView query counts and playback timing on ordinary text and illustrated pages. Cover seeks, manual turns and multiple stops across chapters with `ReaderPlaybackPresentationTest` and device playback.
 
-### 3. Reading statistics detail and completed-book tracking
-
-Status: Open
-
-**Commits** `09db21b`, `2a4cf23`, `1c6ac11`
-
-**Dependency and value** Independent of Reader spreads. Use existing completion states and statistics-day logic.
-
-**iOS behavior** On wide windows, Daily Goal and the reading dashboard show side by side. Session editing groups sessions by the configured statistics day, with newest entries first. Completed books suppress automatic tracking.
-
-**Android current gap** `StatisticsView` always lays out the dashboard in one column. `StatisticsBookView` shows a single oldest-first session list. `ReaderWebView` autostarts on book open and page turn without checking completion.
-
-**Suggested slice** Add the wide dashboard layout and date-grouped session editing with stable IDs. Gate both automatic triggers on completion and continue to allow manual tracking.
-
-**Validation** Extend statistics and Reader tracker fixtures for custom reset boundaries, tied timestamps and editing/deleting by ID. Verify both autostart settings with read/unread books and exercise the wide and narrow dashboard on-device.
-
-### 4. Reader two-page spreads
+### 3. Reader two-page spreads
 
 Status: Deferred until the iOS 2.0.0 reader source is available.
 
@@ -86,21 +70,23 @@ Status: Deferred until the iOS 2.0.0 reader source is available.
 | Slice | Open commits | Remaining Android behavior |
 | --- | --- | --- |
 | 1 | `6ee15df` | Optional underline styling outside E-ink mode. |
-| 2 | `7168179`, `0d77652`, `e74cd74` | Media chapter titles, image-hold cue timing, and ambiguous opening probe handling. |
-| 3 | `09db21b`, `2a4cf23`, `1c6ac11` | Wide dashboard, newest-first session days, and completed-book autostart suppression. |
-| 4 | `09db21b`, `3e03eed`, `333549b` | Deferred two-page spreads, Curl and Card turns, hinge-aware popups, wide and paired illustrations. |
+| 2 | `0d77652` | Deferred image hold timing and resume correction. |
+| 3 | `09db21b`, `3e03eed`, `333549b` | Deferred two-page spreads, Curl and Card turns, hinge-aware popups, wide and paired illustrations. |
 
 ## Suggested Implementation Order
 
-1. Decide on the optional underline in slice 1. Sasayaki timing in slice 2 and statistics in slice 3 can proceed independently.
-2. Revisit slice 4 once the iOS 2.0.0 reader source is available.
+1. Decide on the optional underline in slice 1.
+2. Keep slice 2 deferred until early image detection can reuse existing work.
+3. Revisit slice 3 once the iOS 2.0.0 reader source is available.
 
 ## Covered Or No Android Action
 
 | Upstream changes | Covered behavior or Android decision |
 | --- | --- |
+| `7168179` | Android keeps the current sentence in the media card's artist field through `readingMediaMetadata`. Chapter titles remain in the audiobook panel. |
+| `e74cd74` | `NakuruTranscriptAligner` accepts a repeated opening as the starting point only when a sequential match confirms the offset. `NakuruTranscriptAlignerTest` covers short front matter and long spoken introductions. |
 | `cd0b514` | `ReaderBottomPanel` skips half height in short windows. Contents always opens fully expanded. Appearance and Sasayaki retain Material's half-height stop in taller windows. |
-| `3e03eed`, `333549b` | `ReaderPageTurnHost` and `reader/reader-paginated.js` support optional single-page Curl and Card turns within and across chapters, verified by `ReaderPageTurnWebViewTest`. Spread turns remain in slice 4. |
+| `3e03eed`, `333549b` | `ReaderPageTurnHost` and `reader/reader-paginated.js` support optional single-page Curl and Card turns within and across chapters, verified by `ReaderPageTurnWebViewTest`. Spread turns remain in slice 3. |
 | `3e03eed` | `reader-paginated.js::centerIsolatedIllustrations` centers an illustration alone on its page in both writing directions. `EpubImageFallbackDeviceTest` and `ReaderViewportWebViewTest` cover mixed pages, taps and painting. |
 | `97b33ea` | `ReaderGalleryTab` shares paging, count and thumbnail selection. `ReaderFullscreenImageOverlay` keeps Contents open underneath, and `ReaderWebViewStateHolder` enters focus mode for images opened from the page. |
 | `09db21b`, `108c016`, `715775b`, `7824d9a` | `ReaderScrubber` previews TOC positions and commits one jump on release. Reader chrome honors top or bottom progress in focus mode. `ReaderWebViewStateHolder` clears forward history after movement, and `ContinuousScrollTouchListener` excludes taps after a pan. |
@@ -120,6 +106,7 @@ Status: Deferred until the iOS 2.0.0 reader source is available.
 | `5851b83` | `BookContextMenu` offers Download for available cloud EPUBs. Android opens Sasayaki matching from a loaded Reader, so cloud-only shelf rows cannot launch the match flow. |
 | `8fbfefb`, `3b4ffa3` | `SyncStorage.hasData` counts live named shelves. Before prompt-free first attachment, `GoogleDriveSyncManager.loadLayout` clears old deletion records, including shelf orders. Unattached offline book deletion discards session tombstones when there are no live sessions or completion data. |
 | `022f2ad`, `0fc4685` | `GoogleDriveSyncManager` preserves the library association on same-root reauthorization and the OAuth paths retain credentials across transient failures. `SyncQueueView` and sync settings show activity during change checks. |
+| `09db21b`, `2a4cf23`, `1c6ac11` | `StatisticsDashboardLayout` splits wide landscape dashboards. `StatisticsBookViewModel` groups sessions by the configured statistics day, newest first. `ReaderWebView` skips automatic tracking for marked-read books while manual tracking stays available. |
 | `bd2c978` | `ReaderStatisticsTracker.update` starts a new session after crossing the configured reset boundary and persists the completed session. |
 | `108c016`, `9638865`, `ed09c77`, `22333aa`, `9e84701` | Android has no UIKit host crossfade, uses full-width bottom chrome, and loads chapter WebViews only after measuring the viewport. The web root uses the reader theme instead of publisher root colors. Reader page measurement follows the started lifecycle. The iOS background host resizing workaround concerns its fold layout. |
 | `c9d170b`, `0a56088`, `10a0d7b` | `ReaderContentStyles` centers paragraph fragments on the block axis. `ReaderAppearanceView` offers optional inline centering, verified in both writing directions by `ReaderParagraphWebViewTest`. The scrubber overlay and hit-test adjustment is specific to iOS 18. |
