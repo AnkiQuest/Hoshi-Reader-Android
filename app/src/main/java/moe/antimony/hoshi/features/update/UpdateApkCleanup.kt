@@ -32,7 +32,7 @@ internal suspend fun UpdateDownloadStore.removeInstalledApks(
 ): UpdateDownloadRecord? {
     val original = load()
     for (file in files) {
-        val matches = original?.fileName == file.name
+        val matches = original != null && original.fileName == file.name
         if (matches && original.status == UpdateDownloadRecordStatus.Downloading) continue
         if (!isInstalled(file) || !file.delete()) continue
         // Available and Skipped also use the fixed APK file name. They do not own this file.
