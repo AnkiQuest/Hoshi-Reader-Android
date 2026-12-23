@@ -60,6 +60,12 @@ internal data class AnkiQueuedNote(
     val error: String? = null,
     val addStarted: Boolean = false,
 ) {
+    /**
+     * Whether the card may already be in Anki and sending it again could add a second one. With duplicates
+     * disallowed, AnkiConnect rejects the second one, so the note is sent again and that answer settles it.
+     */
+    fun isHeld(allowDupes: Boolean): Boolean = addStarted && allowDupes
+
     fun matches(
         destination: AnkiQueueDestination,
         deck: AnkiDeck,

@@ -51,8 +51,10 @@ internal data class AnkiQueueUiState(
     val notes: List<AnkiQueuedNote>,
     val activeDestination: AnkiQueueDestination?,
     val isSending: Boolean,
+    val allowDupes: Boolean,
 ) {
-    val canSend: Boolean get() = !isSending && notes.any { it.destination == activeDestination }
+    val canSend: Boolean
+        get() = !isSending && notes.any { it.destination == activeDestination && !it.isHeld(allowDupes) }
 }
 
 @HiltViewModel
@@ -78,6 +80,7 @@ internal class AnkiQueueViewModel @Inject constructor(private val repository: An
                             notes.filter { it.destination.profileId == profileId },
                             settings.connectionTarget?.destination,
                             sending,
+                            settings.settings.allowDupes,
                         )
                     })
                 }.settingsLoadStates().collect { mutableState.value = it }
@@ -141,7 +144,11 @@ internal fun AnkiQueueScreen(
                                 if (note.destination != queue.activeDestination) {
                                     Text(stringResource(R.string.anki_queue_paused))
                                 }
-                                val error = if (note.addStarted) stringResource(R.string.anki_queue_unconfirmed) else note.error
+                                val error = when {
+                                    note.isHeld(queue.allowDupes) -> stringResource(R.string.anki_queue_held)
+                                    note.addStarted -> stringResource(R.string.anki_queue_unconfirmed)
+                                    else -> note.error
+                                }
                                 if (error != null) {
                                     Text(error, color = MaterialTheme.colorScheme.error)
                                 } else {

@@ -95,8 +95,11 @@ internal class AnkiRepository(
         if (!sending.tryLock()) return@withContext checkConnectionWhenEmpty
         try {
             queue.load()
-            val target = profileSettings.first().connectionTarget ?: return@withContext false
-            val notes = queue.notes.value.filter { it.destination == target.destination }
+            val profile = profileSettings.first()
+            val target = profile.connectionTarget ?: return@withContext false
+            val notes = queue.notes.value.filter {
+                it.destination == target.destination && !it.isHeld(profile.settings.allowDupes)
+            }
             if (notes.isEmpty() && !checkConnectionWhenEmpty) return@withContext false
 
             suspend fun currentSettings(): AnkiSettings? {
@@ -145,9 +148,10 @@ internal class AnkiRepository(
                     val started = note.copy(addStarted = true, error = null)
                     queue.update(started)
                     val options = currentSettings()
-                    if (options == null) {
+                    if (options == null || note.isHeld(options.allowDupes)) {
                         withContext(NonCancellable) { queue.update(note) }
-                        break
+                        if (options == null) break
+                        continue
                     }
                     adding = true
                     val added = backend.addNote(

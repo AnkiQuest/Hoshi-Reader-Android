@@ -48,6 +48,19 @@ class AnkiConnectQueueTest {
         assertFalse(note.matches(note.destination, deck, model, "Café", settings.copy(checkDuplicatesAcrossAllModels = false)))
     }
 
+    @Test fun sendNowIsOffWhenOnlyHeldCardsAreLeft() {
+        val destination = AnkiQueueDestination("p", "host")
+        val unsent = AnkiQueuedNote(
+            "id", destination, 0, "猫", AnkiDeck(1, "Mining"), AnkiNoteType(2, "Basic", listOf("Front")),
+            mapOf("Front" to "猫"), emptySet(), emptyList(),
+        )
+        val unconfirmed = unsent.copy(id = "unconfirmed", addStarted = true)
+        val held = AnkiQueueUiState("p", listOf(unconfirmed), destination, isSending = false, allowDupes = true)
+        assertFalse(held.canSend)
+        assertTrue(held.copy(allowDupes = false).canSend)
+        assertTrue(held.copy(notes = listOf(unconfirmed, unsent)).canSend)
+    }
+
     private suspend fun enqueue(queue: AnkiConnectQueue) = queue.enqueue { id, directory ->
         File(directory, "audio.mp3").writeText("audio")
         AnkiQueuedNote(

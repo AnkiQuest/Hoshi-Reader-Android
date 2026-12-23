@@ -1165,7 +1165,9 @@ and copying an asset snapshot creates independent template caches.
   process is foregrounded. The sender rechecks the destination before each
   upload and add, commits confirmed sends and explicit duplicates locally,
   and retains media when a note is rejected or its outcome is unknown. An
-  unconfirmed add is retried in a later pass. Popup duplicate results merge the
+  unconfirmed add is retried in a later pass only while duplicates are disallowed,
+  because AnkiConnect then rejects a second copy. With **Allow Duplicates** on, the
+  note is held until the user checks Anki and removes it. Popup duplicate results merge the
   pending and remote checks, and browsing is offered only for remote matches.
   AnkiConnect settings and its queue have separate Settings-stack routes under Anki.
 - `DictionarySearchSession` retains search/popup navigation history across tabs.

@@ -146,7 +146,7 @@ class SettingsActionsTest {
             deck = AnkiDeck(1, "deck"), noteType = AnkiNoteType(2, "basic", listOf("front")),
             fields = mapOf("front" to "fixture"), tags = emptySet(), media = emptyList(),
         )
-        var queue by mutableStateOf(AnkiQueueUiState("profile", listOf(note), destination, isSending = true))
+        var queue by mutableStateOf(AnkiQueueUiState("profile", listOf(note), destination, isSending = true, allowDupes = false))
         var sends = 0
         val removed = mutableListOf<Pair<String, String>>()
         compose.setContent {
