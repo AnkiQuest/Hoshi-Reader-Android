@@ -16,6 +16,7 @@ window.hoshiReader = {
   nodeStartOffsets: new WeakMap(),
   nodeStartRawOffsets: new WeakMap(),
   indexedTextNodes: null,
+  indexedCharCount: 0,
   paginationMetrics: null,
   isVertical: function() {
     return window.getComputedStyle(document.body).writingMode === "vertical-rl";
@@ -76,7 +77,7 @@ window.hoshiReader = {
     if (window.HoshiReaderRestore && window.HoshiReaderRestore.postMessage) {
       window.HoshiReaderRestore.postMessage(__HOSHI_RESTORE_TOKEN_LITERAL__);
     }
-    this.warmPaginationMetrics();
+    if (!window.hoshiPageTurnPreview) this.warmPaginationMetrics();
   },
   createWalker: function(rootNode) {
     var root = rootNode || document.body;
@@ -110,64 +111,30 @@ window.hoshiReader = {
     this.nodeStartOffsets = offsets;
     this.nodeStartRawOffsets = rawOffsets;
     this.indexedTextNodes = entries;
+    this.indexedCharCount = count;
     // Wrapping/unwrapping moves text nodes and invalidates live CSS Ranges.
     if (window.hoshiHighlights?.searchRange) window.hoshiHighlights.refreshSearchHighlight();
     this.paginationMetrics = null;
   },
-  countCharsBeforeViewport: function(node, context) {
-    var text = node.textContent || '';
-    var totalChars = this.countChars(text);
-    if (totalChars <= 0) return 0;
+  countCharsBeforeViewport: function(node, context, edge) {
+    // Cached geometry already identified a straddling node. Probe only the
+    // split and count the prefix once, without full-node offset and prefix arrays.
+    var text = node.textContent;
     var range = document.createRange();
-    range.selectNodeContents(node);
-    var rects = range.getClientRects();
-    if (!rects.length) return 0;
-    var minStart = Infinity;
-    var maxEnd = -Infinity;
-    for (var i = 0; i < rects.length; i++) {
-      var rect = rects[i];
-      if (rect.width <= 0 || rect.height <= 0) continue;
-      var start = context.vertical ? rect.top : rect.left;
-      var end = context.vertical ? rect.bottom : rect.right;
-      minStart = Math.min(minStart, start);
-      maxEnd = Math.max(maxEnd, end);
-    }
-    if (maxEnd <= 0) return totalChars;
-    if (minStart >= 0 || minStart === Infinity) return 0;
-    var offsets = [];
-    var prefixCounts = [0];
-    var count = 0;
-    var offset = 0;
-    while (offset < text.length) {
-      offsets.push(offset);
-      var char = String.fromCodePoint(text.codePointAt(offset));
-      offset += char.length;
-      if (this.isMatchableChar(char)) count += 1;
-      prefixCounts.push(count);
-    }
-    var low = 0;
-    var high = offsets.length - 1;
-    var firstVisible = offsets.length;
-    while (low <= high) {
+    var low = 0, high = text.length;
+    while (low < high) {
       var mid = Math.floor((low + high) / 2);
-      if (this.isTextOffsetBeforeViewport(node, offsets[mid], text, context)) {
-        low = mid + 1;
-      } else {
-        firstVisible = mid;
-        high = mid - 1;
-      }
+      // DOM Range endpoints must not split a surrogate pair.
+      if (mid > low && text.charCodeAt(mid) >= 0xDC00 && text.charCodeAt(mid) <= 0xDFFF &&
+          text.codePointAt(mid - 1) > 0xFFFF) mid--;
+      var next = mid + (text.codePointAt(mid) > 0xFFFF ? 2 : 1);
+      range.setStart(node, mid);
+      range.setEnd(node, next);
+      var rect = this.getRect(range);
+      if (rect && rect.width > 0 && rect.height > 0 && (context.vertical ? rect.bottom : rect.right) <= edge) low = next;
+      else high = mid;
     }
-    return prefixCounts[firstVisible];
-  },
-  isTextOffsetBeforeViewport: function(node, offset, text, context) {
-    var char = String.fromCodePoint(text.codePointAt(offset));
-    if (!char) return false;
-    var range = document.createRange();
-    range.setStart(node, offset);
-    range.setEnd(node, offset + char.length);
-    var rect = this.getRect(range);
-    if (!rect || rect.width <= 0 || rect.height <= 0) return false;
-    return (context.vertical ? rect.bottom : rect.right) <= 0;
+    return this.countChars(text.slice(0, low));
   },
 __HOSHI_READER_SASAYAKI_SCRIPT__
   sasayakiScrollForTarget: function(target) {
@@ -329,6 +296,53 @@ __HOSHI_READER_SASAYAKI_SCRIPT__
       if (widths[index] < pageImageLimit) image.style.setProperty('--hoshi-image-max-width', widths[index] + 'px');
     });
   },
+  centerIsolatedIllustrations: function() {
+    if (!document.querySelector('img.block-img, body svg')) return;
+    const context = this.getScrollContext();
+    const scroll = this.getPagePosition(context);
+    const pageOf = rect => {
+      const midpoint = context.vertical ? (rect.top + rect.bottom) / 2 : (rect.left + rect.right) / 2;
+      return this.alignToPage(context, midpoint + scroll);
+    };
+    // A second image (including a gaiji), or other visible media, rules out a solo page.
+    const pages = new Map();
+    for (const element of document.body.querySelectorAll('img, svg, video, canvas, .hoshi-gaiji-fallback')) {
+      const rect = element.getBoundingClientRect();
+      if (!rect.width || !rect.height) continue;
+      const page = pageOf(rect);
+      pages.set(page, !pages.has(page) && element.matches('img.block-img, svg') ? { element, rect } : null);
+    }
+
+    // Check the closest painted text in each direction without measuring the whole chapter.
+    const walker = this.createWalker();
+    const range = document.createRange();
+    const adjacentTextPage = (element, forward) => {
+      walker.currentNode = element;
+      let node;
+      while ((node = forward ? walker.nextNode() : walker.previousNode())) {
+        if (!node.textContent.trim()) continue;
+        range.selectNodeContents(node);
+        const rects = range.getClientRects();
+        for (let i = 0; i < rects.length; i++) {
+          const rect = rects[forward ? i : rects.length - 1 - i];
+          if (rect.width && rect.height) return pageOf(rect);
+        }
+      }
+    };
+    const moves = [];
+    for (const [page, illustration] of pages) {
+      if (!illustration) continue;
+      const { element, rect } = illustration;
+      if (adjacentTextPage(element, false) === page || adjacentTextPage(element, true) === page) continue;
+      const x = (context.vertical ? 0 : page - scroll) + this.pageWidth / 2 - (rect.left + rect.right) / 2;
+      const y = (context.vertical ? page - scroll : 0) + this.pageHeight / 2 - (rect.top + rect.bottom) / 2;
+      moves.push({ target: element.closest('.blur-wrapper') || element, x, y });
+    }
+    // Move the hit target and its clipping wrapper together, without reflowing page breaks.
+    for (const { target, x, y } of moves) {
+      target.style.translate = x + 'px ' + y + 'px';
+    }
+  },
   getScrollContext: function() {
     var vertical = this.isVertical();
     var scrollEl = document.body;
@@ -368,6 +382,8 @@ __HOSHI_READER_SASAYAKI_SCRIPT__
     this.lockRootViewport();
   },
   setPagePosition: function(context, position) {
+    // Explicit jumps (including narration) supersede an uncommitted drag.
+    this.turnPreview = null;
     var clamped = Math.min(Math.max(0, position), context.maxScroll);
     window.lastPageScroll = clamped;
     this.assignPagePosition(context, clamped);
@@ -376,6 +392,7 @@ __HOSHI_READER_SASAYAKI_SCRIPT__
     return clamped;
   },
   setNativeSelectionActive: function(active) {
+    if (active) this.cancelPageTurn();
     var context = this.getScrollContext();
     if (active) {
       if (this.nativeSelectionActive) return;
@@ -413,6 +430,12 @@ __HOSHI_READER_SASAYAKI_SCRIPT__
     var context = this.getScrollContext();
     if (context.pageSize <= 0) return;
     var currentScroll = this.getPagePosition(context);
+    if (this.turnPreview) {
+      if (Math.abs(currentScroll - this.turnPreview.target) > 1) {
+        this.assignPagePosition(context, this.turnPreview.target);
+      }
+      return;
+    }
     if (this.nativeSelectionActive) {
       var lockedScroll = this.nativeSelectionScrollPosition;
       if (lockedScroll === null || lockedScroll === undefined) {
@@ -654,7 +677,7 @@ __HOSHI_READER_SASAYAKI_SCRIPT__
   },
   currentPage: function() {
     var context = this.getScrollContext();
-    var scroll = this.getPagePosition(context);
+    var scroll = this.turnPreview?.origin ?? this.getPagePosition(context);
     // Use the actual position and absorb device-pixel rounding without scanning text.
     return context.pageSize > 0 ? Math.max(0, Math.round(scroll / context.pageSize)) : 0;
   },
@@ -735,13 +758,19 @@ __HOSHI_READER_SASAYAKI_SCRIPT__
   },
   calculateProgress: function() {
     var context = this.getScrollContext();
-    var scroll = this.getPagePosition(context);
+    var painted = this.getPagePosition(context);
+    return this.progressAtScroll(context, painted, this.turnPreview?.origin ?? painted);
+  },
+  progressAtScroll: function(context, painted, scroll) {
     var metrics = this.paginationMetrics || this.buildPaginationMetrics();
+    // Match pageStartSteps: device-pixel rounding can put a page's first glyph
+    // just before the painted edge even though it starts on this page.
+    var startThreshold = scroll - 0.5;
     var exploredChars = 0;
     for (var entry of metrics.textRanges) {
       if (entry.count <= 0) continue;
       if (entry.end <= scroll) exploredChars += entry.count;
-      else if (entry.start < scroll) exploredChars += this.countCharsBeforeViewport(entry.node, context);
+      else if (entry.start < startThreshold) exploredChars += this.countCharsBeforeViewport(entry.node, context, scroll - painted);
     }
     return metrics.totalChars > 0 ? exploredChars / metrics.totalChars : 0;
   },
@@ -771,20 +800,18 @@ __HOSHI_READER_SASAYAKI_SCRIPT__
       return;
     }
     if (!this.indexedTextNodes) this.buildNodeOffsets();
-    var totalChars = this.indexedTextNodes.reduce((sum, entry) => sum + entry.count, 0);
-    var targetCharCount = Math.ceil(totalChars * progress);
-    var runningSum = 0;
-    var targetNode = null;
-    var targetOffset = 0;
-    for (var entry of this.indexedTextNodes) {
-      if ((runningSum + entry.count) > targetCharCount) {
-        targetNode = entry.node;
-        targetOffset = this.textOffsetForCharCount(entry.node, Math.max(0, targetCharCount - runningSum));
-        break;
-      }
-      runningSum += entry.count;
+    var targetCharCount = Math.ceil(this.indexedCharCount * progress);
+    var low = 0, high = this.indexedTextNodes.length;
+    // Node end offsets are monotonic even with punctuation-only nodes.
+    while (low < high) {
+      var mid = Math.floor((low + high) / 2);
+      var entry = this.indexedTextNodes[mid];
+      if (this.nodeStartOffsets.get(entry.node) + entry.count <= targetCharCount) low = mid + 1;
+      else high = mid;
     }
+    var targetNode = this.indexedTextNodes[low]?.node;
     if (targetNode) {
+      var targetOffset = this.textOffsetForCharCount(targetNode, targetCharCount - this.nodeStartOffsets.get(targetNode));
       var range = document.createRange();
       var targetText = targetNode.textContent || '';
       var targetChar = String.fromCodePoint(targetText.codePointAt(targetOffset));
@@ -837,33 +864,68 @@ __HOSHI_READER_SASAYAKI_SCRIPT__
   },
   paginate: function(direction) {
     window.hoshiHighlights?.clearSearchHighlight?.();
-    if (this.nativeSelectionActive) return "blocked";
+    if (this.nativeSelectionActive || this.turnPreview) return "blocked";
     window.hoshiParagraph?.finishTextAnimation();
     var context = this.getScrollContext();
-    if (context.pageSize <= 0) return "limit";
+    var target = this.adjacentPage(context, direction);
+    if (target === null) return "limit";
+    this.setPagePosition(context, target);
+    if (direction === "forward") window.hoshiParagraph?.animatePage();
+    return "scrolled";
+  },
+  adjacentPage: function(context, direction) {
+    if (context.pageSize <= 0) return null;
     var currentScroll = this.getPagePosition(context);
     var metrics = this.paginationMetrics || this.buildPaginationMetrics();
-    var minAlignedScroll = metrics.minScroll;
-    var maxPageScroll = metrics.maxScroll;
     if (direction === "forward") {
-      if (currentScroll < (maxPageScroll - 1)) {
-        var targetForward = Math.round((currentScroll + context.pageSize) / context.pageSize) * context.pageSize;
-        targetForward = Math.min(targetForward, maxPageScroll);
-        if (targetForward <= (currentScroll + 1)) return "limit";
-        this.setPagePosition(context, targetForward);
-        window.hoshiParagraph?.animatePage();
-        return "scrolled";
-      }
-      return "limit";
-    } else {
-      if (currentScroll > (minAlignedScroll + 1)) {
-        var targetBack = Math.floor((currentScroll - 1) / context.pageSize) * context.pageSize;
-        targetBack = Math.max(minAlignedScroll, targetBack);
-        this.setPagePosition(context, targetBack);
-        return "scrolled";
-      }
-      return "limit";
+      var next = Math.round((currentScroll + context.pageSize) / context.pageSize) * context.pageSize;
+      next = Math.min(next, metrics.maxScroll);
+      return next > currentScroll + 1 ? next : null;
     }
+    if (currentScroll <= metrics.minScroll + 1) return null;
+    var previous = Math.floor((currentScroll - 1) / context.pageSize) * context.pageSize;
+    return Math.max(metrics.minScroll, previous);
+  },
+  // Only the physical viewport moves under the native sheet. Page reporting,
+  // progress and the snap anchor continue to refer to the committed page.
+  previewPageTurn: function(direction) {
+    if (this.nativeSelectionActive || this.turnPreview || window.hoshiParagraph?.enabled) return "blocked";
+    var context = this.getScrollContext();
+    var target = this.adjacentPage(context, direction);
+    if (target === null) return "limit";
+    this.turnPreview = { origin: this.getPagePosition(context), target: target, direction: direction };
+    this.assignPagePosition(context, target);
+    return "preview";
+  },
+  // Read the preview label without notifying the page or bookmark bridges.
+  previewPageWithPosition: function(direction) {
+    var result = this.previewPageTurn(direction);
+    if (result !== "preview") return result;
+    var context = this.getScrollContext();
+    var painted = this.getPagePosition(context);
+    var progress = this.progressAtScroll(context, painted, painted);
+    this.turnPreview.label = { scroll: painted, progress: progress, metrics: this.paginationMetrics };
+    return [Math.round(painted / context.pageSize), progress];
+  },
+  cancelPageTurn: function() {
+    var preview = this.turnPreview;
+    if (!preview) return;
+    this.turnPreview = null;
+    this.assignPagePosition(this.getScrollContext(), preview.origin);
+  },
+  commitPageTurn: function(direction) {
+    var preview = this.turnPreview;
+    if (!preview || preview.direction !== direction || this.nativeSelectionActive) return "blocked";
+    window.hoshiHighlights?.clearSearchHighlight?.();
+    var context = this.getScrollContext();
+    this.setPagePosition(context, preview.target);
+    // A highlight or layout rebuild invalidates the measurements, even when
+    // the physical page has stayed the same.
+    var label = preview.label;
+    if (label && label.metrics === this.paginationMetrics && label.scroll === this.getPagePosition(context)) {
+      return label.progress;
+    }
+    return this.calculateProgress();
   }
 };
 __HOSHI_READER_PARAGRAPH_SCRIPT__
@@ -889,7 +951,7 @@ window.hoshiReader.initialize = function() {
   window.hoshiReader.pageWidth = pageWidth;
   var imageReferencesReady = window.hoshiReaderMeasurement ? Promise.resolve()
     : window.hoshiReaderMediaSemantics.loadImageReferenceCounts();
-  var images = Array.from(document.querySelectorAll('img'));
+  var hasImages = !!document.querySelector('img');
   var imageSetupPromise = window.hoshiReaderMediaSemantics.setupReaderImages(document, {
     blurImages: __HOSHI_BLUR_IMAGES__,
     imageBridge: window.HoshiReaderImage,
@@ -914,30 +976,23 @@ window.hoshiReader.initialize = function() {
     if (selectedFontReady) await selectedFontReady;
     if (window.hoshiReaderMeasurement) await this.measurementYield();
     window.hoshiReaderDocumentPreparation?.resume();
-    Promise.all([
-      Promise.resolve(document.fonts && document.fonts.ready),
-      imageSetupPromise
-    ]).then(function() {
-      if (images.length) window.hoshiReader.fitStandaloneImageParagraphs();
-      // Hidden measurement reads geometry after image setup and font readiness;
-      // those reads flush layout and do not need the visible image-settle delay.
-      if (!images.length || window.hoshiReaderMeasurement) return;
-      return new Promise(function(resolve) { setTimeout(resolve, 50); });
-    }).then(async function() {
-      if (window.hoshiReaderMeasurement) await window.hoshiReader.measurementYield();
-      if (window.hoshiParagraph.enabled) {
-        window.hoshiParagraph.fragmentBlocks();
-      }
-      var installHighlights = __HOSHI_INITIAL_HIGHLIGHTS__;
-      if (installHighlights) {
-        await imageReferencesReady;
-        installHighlights();
-      }
-      window.hoshiReader.buildNodeOffsets();
-      return imageReferencesReady;
-    }).then(function() {
-      __HOSHI_RESTORE_SCRIPTS__
-    });
+    await Promise.all([document.fonts && document.fonts.ready, imageSetupPromise]);
+    if (hasImages) window.hoshiReader.fitStandaloneImageParagraphs();
+    // Image load/error handlers and fonts have settled. The first geometry
+    // read below flushes any changes to the illustration widths.
+    if (window.hoshiReaderMeasurement) await window.hoshiReader.measurementYield();
+    if (window.hoshiParagraph.enabled) {
+      window.hoshiParagraph.fragmentBlocks();
+    }
+    window.hoshiReader.centerIsolatedIllustrations();
+    var installHighlights = __HOSHI_INITIAL_HIGHLIGHTS__;
+    if (installHighlights) {
+      await imageReferencesReady;
+      installHighlights();
+    }
+    window.hoshiReader.buildNodeOffsets();
+    await imageReferencesReady;
+    __HOSHI_RESTORE_SCRIPTS__
   };
   prepare();
 };
