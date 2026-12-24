@@ -37,8 +37,10 @@ import moe.antimony.hoshi.ui.UiText
 import moe.antimony.hoshi.ui.resolve
 import moe.antimony.hoshi.features.audio.LocalAudioRepository
 import moe.antimony.hoshi.features.settings.SettingsLoadState
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -212,6 +214,75 @@ class AnkiRepositoryBackendSelectionTest {
         assertFalse(reopened.sendQueuedNotes())
         assertEquals(listOf("unknown", "unsent"), created)
         assertEquals(held.id, reopened.queuedNotes.value.single().id)
+    }
+
+    @Test fun lostReplyOverHttpAddsTheCardOnceWhileDuplicatesAreAllowed() = runBlocking {
+        val settings = offlineSettings()
+        settings.update { it.copy(allowDupes = true) }
+        val server = MockWebServer()
+        // AnkiConnect receives the whole addNote request, then the connection drops without a reply.
+        val added = AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val action = Json.parseToJsonElement(request.body.readUtf8()).jsonObject.getValue("action").jsonPrimitive.content
+                if (action == "version") return MockResponse().setBody("""{"result":6,"error":null}""")
+                assertEquals("addNote", action)
+                added.incrementAndGet()
+                return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            }
+        }
+        server.start()
+        try {
+            val backend = AnkiConnectBackend(server.url("/").toString())
+            val root = Files.createTempDirectory("hoshi-anki-queue-test").toFile()
+            val first = repository(settingsRepository = settings, ankiConnectBackendFactory = { _, _ -> backend }, cacheDir = root)
+            assertTrue(first.mineEntry("""{"expression":"猫"}""", AnkiMiningContext(""), emptyList(), emptyList(), "fixture"))
+            assertTrue(first.sendQueuedNotes())
+            assertEquals(1, added.get())
+
+            val reopened = repository(settingsRepository = settings, ankiConnectBackendFactory = { _, _ -> backend }, cacheDir = root)
+            assertFalse(reopened.sendQueuedNotes(checkConnectionWhenEmpty = true))
+            assertEquals(1, added.get())
+            assertTrue(reopened.queuedNotes.value.single().addStarted)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test fun allowingDuplicatesDuringASendHoldsTheUnconfirmedCardAndSendsTheRest() = runBlocking {
+        val settings = offlineSettings()
+        val sent = mutableListOf<String>()
+        var allowOnNextCheck = false
+        val backend = AnkiConnectBackend("https://anki.example.com", AnkiConnectTransport { _, body, _ ->
+            val request = Json.parseToJsonElement(body).jsonObject
+            when (val action = request.getValue("action").jsonPrimitive.content) {
+                "version" -> {
+                    // The sender has already picked its cards when it checks the connection.
+                    if (allowOnNextCheck) runBlocking { settings.update { it.copy(allowDupes = true) } }
+                    """{"result":6,"error":null}"""
+                }
+                "addNote" -> {
+                    sent += request.getValue("params").jsonObject.getValue("note").jsonObject
+                        .getValue("fields").jsonObject.getValue("Front").jsonPrimitive.content
+                    if (sent.size == 1) throw java.io.IOException("lost reply")
+                    """{"result":123,"error":null}"""
+                }
+                else -> error(action)
+            }
+        })
+        val repository = repository(settingsRepository = settings, ankiConnectBackendFactory = { _, _ -> backend })
+        for (word in listOf("unknown", "unsent")) {
+            assertTrue(repository.mineEntry("""{"expression":"$word"}""", AnkiMiningContext(""), emptyList(), emptyList(), "fixture"))
+        }
+        assertTrue(repository.sendQueuedNotes())
+        val unconfirmed = repository.queuedNotes.value.first()
+
+        allowOnNextCheck = true
+        assertFalse(repository.sendQueuedNotes())
+
+        assertEquals(listOf("unknown", "unsent"), sent)
+        assertEquals(listOf(unconfirmed), repository.queuedNotes.value)
+        assertTrue(unconfirmed.addStarted)
     }
 
     @Test fun switchingDestinationDuringUploadStopsTheBatchAndMediaSurvivesUntilRemoval() = runBlocking {
