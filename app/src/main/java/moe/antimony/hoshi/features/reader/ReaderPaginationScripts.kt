@@ -30,6 +30,15 @@ internal object ReaderPaginationScripts {
     fun paginateInvocation(direction: ReaderNavigationDirection): String =
         "window.hoshiReader.paginateWithProgress('${direction.jsValue}')"
 
+    fun previewTurn(direction: ReaderNavigationDirection, withPosition: Boolean): String =
+        if (withPosition) "window.hoshiReader.previewPageWithPosition('${direction.jsValue}')"
+        else "window.hoshiReader.previewPageTurn('${direction.jsValue}')"
+
+    fun commitTurn(direction: ReaderNavigationDirection): String =
+        "window.hoshiReader.commitPageTurn('${direction.jsValue}')"
+
+    const val cancelTurn = "window.hoshiReader?.cancelPageTurn?.()"
+
     fun configureContinuousViewportInvocation(settings: ReaderSettings): String {
         val layout = ReaderGeneratedLayout.from(settings)
         val arguments = listOf(
@@ -65,6 +74,10 @@ internal object ReaderPaginationScripts {
 
     fun highlightSasayakiCueInvocation(cue: SasayakiCueRange, reveal: Boolean): String =
         "window.hoshiReader.highlightSasayakiCue(${cue.toJavaScriptObjectLiteral()}, $reveal)"
+
+    // Only repaint an ID installed by this document. A range could wrap stale text after a rematch.
+    fun restoreSasayakiCueInvocation(id: String): String =
+        "window.hoshiReader.highlightSasayakiCue(${id.javaScriptStringLiteral()}, false)"
 
     fun sasayakiMediaStopsBeforeCueInvocation(cue: SasayakiCueRange): String =
         "window.hoshiReader.sasayakiMediaStopsBeforeCue(${cue.toJavaScriptObjectLiteral()})"

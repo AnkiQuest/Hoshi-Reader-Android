@@ -137,7 +137,7 @@ class ReaderSettingsRepositoryTest {
         val file = profiles.readerSettingsFile()
         repository(profileRepository = profiles).use { handle ->
             handle.settings.first()
-            handle.update { it.copy(statisticsResetMinutes = 105, volumeKeysTurnPages = true) }
+            handle.update { it.copy(statisticsResetMinutes = 105, volumeKeysTurnPages = true, volumeKeysNavigateLibrary = true) }
             assertFalse(file.exists())
             handle.update { it.copy(fontSize = 29, viewMode = ReaderViewMode.Continuous) }
             val text = file.readText()
@@ -147,6 +147,7 @@ class ReaderSettingsRepositoryTest {
             assertFalse(text.contains("continuousMode"))
             assertFalse(text.contains("displaySettings"))
             assertFalse(text.contains("volumeKeysTurnPages"))
+            assertFalse(text.contains("volumeKeysNavigateLibrary"))
             assertFalse(text.contains("statisticsResetMinutes"))
             assertTrue(handle.settings.first().volumeKeysTurnPages)
             assertEquals(105, handle.settings.first().statisticsResetMinutes)
@@ -390,6 +391,7 @@ class ReaderSettingsRepositoryTest {
             assertEquals(35, settings.textSpeed)
             assertEquals(0, settings.maxSentencesPerPage)
             assertFalse(settings.splitDialogue)
+            assertTrue(settings.centerText)
             assertFalse(settings.paragraphClickAdvance)
             assertFalse(settings.textAnimation)
             assertFalse(settings.blurImages)
@@ -399,7 +401,7 @@ class ReaderSettingsRepositoryTest {
             assertFalse(settings.showStatisticsToggle)
             assertFalse(settings.showReadingSpeed)
             assertFalse(settings.showReadingTime)
-            assertEquals(72, settings.pageSwipeThresholdPx)
+            assertFalse(settings.disablePageSwipes)
             assertEquals(5, settings.horizontalPadding)
             assertEquals(0, settings.verticalPadding)
             assertEquals(30, settings.topSafeAreaDp)
@@ -427,6 +429,7 @@ class ReaderSettingsRepositoryTest {
             assertEquals(30, settings.popupSwipeThreshold)
             assertFalse(settings.volumeKeysTurnPages)
             assertFalse(settings.volumeKeysNavigatePopupTerms)
+            assertFalse(settings.volumeKeysNavigateLibrary)
             assertFalse(settings.volumeKeysSeekSasayaki)
             assertFalse(settings.reverseVolumeKeyDirection)
             assertFalse(settings.keepScreenOnWhileReading)
@@ -513,6 +516,24 @@ class ReaderSettingsRepositoryTest {
     }
 
     @Test
+    fun oldSwipeThresholdMigratesOnceAndNeverOverridesTheSwitch() = runBlocking {
+        for ((i, entry) in listOf(
+            "0" to true, "72" to false, "360" to false, "0,\"disablePageSwipes\":false" to false,
+        ).withIndex()) {
+            val profiles = ProfileRepository(tempFolder.newFolder("swipe-$i"))
+            val file = profiles.readerSettingsFile().apply { parentFile?.mkdirs() }
+            file.writeText("""{"pageSwipeThresholdPx":${entry.first},"fontSize":21}""")
+            repository(profileRepository = profiles, fileName = "swipe-$i.preferences_pb").use { handle ->
+                val settings = handle.settings.first()
+                assertEquals(entry.second, settings.disablePageSwipes)
+                assertEquals(21, settings.fontSize)
+                assertFalse("pageSwipeThresholdPx" in file.readText())
+                assertTrue("disablePageSwipes" in file.readText())
+            }
+        }
+    }
+
+    @Test
     fun profileClampsAppearanceAndIgnoresEmbeddedGlobalValues() = runBlocking {
         val profiles = ProfileRepository(tempFolder.newFolder("appearance-ranges"))
         val file = profiles.readerSettingsFile().apply { parentFile?.mkdirs() }
@@ -525,10 +546,11 @@ class ReaderSettingsRepositoryTest {
         repository(profileRepository = profiles).use { handle ->
             val settings = handle.settings.first()
             assertTrue(settings.continuousMode)
-            assertEquals(360, settings.pageSwipeThresholdPx)
+            assertFalse(settings.disablePageSwipes)
             assertEquals(72, settings.topSafeAreaDp)
             assertEquals(18, settings.bottomSafeAreaDp)
             assertEquals(10, settings.maxSentencesPerPage)
+            assertTrue(settings.centerText)
             assertEquals(35, settings.textSpeed)
             assertEquals(2.0, settings.popupScale, 0.0)
             assertEquals(60, settings.popupSwipeThreshold)
@@ -567,7 +589,7 @@ class ReaderSettingsRepositoryTest {
                     showStatisticsToggle = true,
                     showReadingSpeed = true,
                     showReadingTime = true,
-                    pageSwipeThresholdPx = 108,
+                    disablePageSwipes = true,
                     horizontalPadding = 12,
                     verticalPadding = 6,
                     topSafeAreaDp = 40,
@@ -595,6 +617,7 @@ class ReaderSettingsRepositoryTest {
                     popupSwipeThreshold = 35,
                     volumeKeysTurnPages = true,
                     volumeKeysNavigatePopupTerms = true,
+                    volumeKeysNavigateLibrary = true,
                     volumeKeysSeekSasayaki = true,
                     reverseVolumeKeyDirection = true,
                     keepScreenOnWhileReading = true,
@@ -625,7 +648,7 @@ class ReaderSettingsRepositoryTest {
             assertTrue(saved.showStatisticsToggle)
             assertTrue(saved.showReadingSpeed)
             assertTrue(saved.showReadingTime)
-            assertEquals(108, saved.pageSwipeThresholdPx)
+            assertTrue(saved.disablePageSwipes)
             assertEquals(12, saved.horizontalPadding)
             assertEquals(6, saved.verticalPadding)
             assertEquals(40, saved.topSafeAreaDp)
@@ -653,6 +676,7 @@ class ReaderSettingsRepositoryTest {
             assertEquals(35, saved.popupSwipeThreshold)
             assertTrue(saved.volumeKeysTurnPages)
             assertTrue(saved.volumeKeysNavigatePopupTerms)
+            assertTrue(saved.volumeKeysNavigateLibrary)
             assertTrue(saved.volumeKeysSeekSasayaki)
             assertTrue(saved.reverseVolumeKeyDirection)
             assertTrue(saved.keepScreenOnWhileReading)
@@ -704,17 +728,19 @@ class ReaderSettingsRepositoryTest {
                     fontSize = 30,
                     furiganaMode = FuriganaMode.Toggle,
                     popupWidth = 440,
-                    pageSwipeThresholdPx = 96,
+                    disablePageSwipes = true,
                     topSafeAreaDp = 46,
                     bottomSafeAreaDp = 44,
                     paragraphMode = true,
                     maxSentencesPerPage = 4,
                     splitDialogue = true,
+                    centerText = false,
                     textSpeed = 70,
                     paragraphClickAdvance = true,
                     textAnimation = true,
                     volumeKeysTurnPages = true,
                     volumeKeysNavigatePopupTerms = true,
+                    volumeKeysNavigateLibrary = true,
                     volumeKeysSeekSasayaki = true,
                     lockCurrentOrientation = true,
                     openLastReadBookOnLaunch = true,
@@ -728,17 +754,19 @@ class ReaderSettingsRepositoryTest {
             assertEquals(30, inherited.fontSize)
             assertEquals(FuriganaMode.Toggle, inherited.furiganaMode)
             assertEquals(440, inherited.popupWidth)
-            assertEquals(96, inherited.pageSwipeThresholdPx)
+            assertTrue(inherited.disablePageSwipes)
             assertEquals(46, inherited.topSafeAreaDp)
             assertEquals(44, inherited.bottomSafeAreaDp)
             assertTrue(inherited.paragraphMode)
             assertEquals(4, inherited.maxSentencesPerPage)
             assertTrue(inherited.splitDialogue)
+            assertFalse(inherited.centerText)
             assertEquals(70, inherited.textSpeed)
             assertTrue(inherited.paragraphClickAdvance)
             assertTrue(inherited.textAnimation)
             assertTrue(inherited.volumeKeysTurnPages)
             assertTrue(inherited.volumeKeysNavigatePopupTerms)
+            assertTrue(inherited.volumeKeysNavigateLibrary)
             assertTrue(inherited.volumeKeysSeekSasayaki)
             assertTrue(inherited.lockCurrentOrientation)
             assertTrue(inherited.openLastReadBookOnLaunch)
@@ -749,17 +777,19 @@ class ReaderSettingsRepositoryTest {
                     fontSize = 18,
                     furiganaMode = FuriganaMode.Dimmed,
                     popupWidth = 280,
-                    pageSwipeThresholdPx = 120,
+                    disablePageSwipes = false,
                     topSafeAreaDp = 58,
                     bottomSafeAreaDp = 60,
                     paragraphMode = false,
                     maxSentencesPerPage = 2,
                     splitDialogue = false,
+                    centerText = true,
                     textSpeed = 35,
                     paragraphClickAdvance = false,
                     textAnimation = false,
                     volumeKeysTurnPages = false,
                     volumeKeysNavigatePopupTerms = false,
+                    volumeKeysNavigateLibrary = false,
                     volumeKeysSeekSasayaki = false,
                     lockCurrentOrientation = false,
                     openLastReadBookOnLaunch = false,
@@ -772,17 +802,19 @@ class ReaderSettingsRepositoryTest {
             assertEquals(30, japanese.fontSize)
             assertEquals(FuriganaMode.Toggle, japanese.furiganaMode)
             assertEquals(440, japanese.popupWidth)
-            assertEquals(96, japanese.pageSwipeThresholdPx)
+            assertTrue(japanese.disablePageSwipes)
             assertEquals(46, japanese.topSafeAreaDp)
             assertEquals(44, japanese.bottomSafeAreaDp)
             assertTrue(japanese.paragraphMode)
             assertEquals(4, japanese.maxSentencesPerPage)
             assertTrue(japanese.splitDialogue)
+            assertFalse(japanese.centerText)
             assertEquals(70, japanese.textSpeed)
             assertTrue(japanese.paragraphClickAdvance)
             assertTrue(japanese.textAnimation)
             assertFalse(japanese.volumeKeysTurnPages)
             assertFalse(japanese.volumeKeysNavigatePopupTerms)
+            assertFalse(japanese.volumeKeysNavigateLibrary)
             assertFalse(japanese.volumeKeysSeekSasayaki)
             assertFalse(japanese.lockCurrentOrientation)
             assertFalse(japanese.openLastReadBookOnLaunch)

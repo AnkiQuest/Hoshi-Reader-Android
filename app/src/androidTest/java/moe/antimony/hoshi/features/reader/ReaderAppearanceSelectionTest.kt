@@ -15,11 +15,14 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -86,6 +89,7 @@ class ReaderAppearanceSelectionTest {
         )
         val modelStore = ViewModelStore().apply { put("appearance", model) }
         val settings = mutableStateOf(ReaderSettings(
+            eInkMode = eInk,
             verticalWriting = true,
             furiganaMode = FuriganaMode.Toggle,
             paragraphMode = true,
@@ -177,7 +181,12 @@ class ReaderAppearanceSelectionTest {
                 assertEquals(FuriganaMode.Dimmed, settings.value.furiganaMode)
             }
 
-            val font = node(R.string.reader_appearance_font).performScrollTo().getUnclippedBoundsInRoot()
+            // A short viewport can precompose the font group without placing it.
+            val settingsList = composeRule.onNode(
+                hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
+            )
+            settingsList.performScrollToNode(hasText(context.getString(R.string.reader_appearance_font)))
+            val font = node(R.string.reader_appearance_font).assertIsDisplayed().getUnclippedBoundsInRoot()
             val variant = node(R.string.reader_appearance_font_variant).performScrollTo().getUnclippedBoundsInRoot()
             val importFont = node(R.string.reader_appearance_import_font)
                 .performScrollTo().assertHasClickAction().getUnclippedBoundsInRoot()
@@ -199,8 +208,37 @@ class ReaderAppearanceSelectionTest {
 
             selectTab(R.string.reader_appearance_layout)
             node(R.string.reader_appearance_paginated).performScrollTo().assertIsOn()
-            node(R.string.reader_appearance_continuous).performClick().assertIsOn()
+            val disableSwipes = node(R.string.reader_disable_page_swipes)
+            disableSwipes.performScrollTo().assertIsOff().performClick().assertIsOn()
+            composeRule.runOnIdle { assertTrue(settings.value.disablePageSwipes) }
+            node(R.string.reader_page_turn_animation).assertDoesNotExist()
+            val centerText = node(R.string.reader_paragraph_center_text)
+            centerText.performScrollTo().assertIsOn().performClick().assertIsOff()
+            composeRule.runOnIdle { assertFalse(settings.value.centerText) }
+            node(R.string.reader_paragraph_mode).performScrollTo().performClick().assertIsOff()
+            centerText.assertDoesNotExist()
+            if (eInk) {
+                node(R.string.reader_page_turn_animation).assertDoesNotExist()
+            } else {
+                node(R.string.reader_page_turn_curl).performScrollTo().assertIsOn()
+                composeRule.onNode(
+                    hasText(context.getString(R.string.reader_page_turn_off)) and
+                        hasAnySibling(hasText(context.getString(R.string.reader_page_turn_curl))),
+                ).performClick().assertIsOn()
+                composeRule.runOnIdle { assertEquals(ReaderPageTurnAnimation.Off, settings.value.pageTurnAnimation) }
+                node(R.string.reader_page_turn_card).performClick().assertIsOn()
+                composeRule.runOnIdle { assertEquals(ReaderPageTurnAnimation.Card, settings.value.pageTurnAnimation) }
+            }
+            node(R.string.reader_appearance_continuous).performScrollTo().performClick().assertIsOn()
             composeRule.runOnIdle { assertEquals(ReaderViewMode.Continuous, settings.value.viewMode) }
+            node(R.string.reader_page_turn_animation).assertDoesNotExist()
+            disableSwipes.assertDoesNotExist()
+            node(R.string.reader_appearance_paginated).performClick()
+            disableSwipes.performScrollTo().assertIsOn().performClick().assertIsOff()
+            composeRule.runOnIdle { assertFalse(settings.value.disablePageSwipes) }
+            if (!eInk) node(R.string.reader_page_turn_card).performScrollTo().assertIsOn()
+            node(R.string.reader_paragraph_mode).performScrollTo().performClick().assertIsOn()
+            centerText.performScrollTo().assertIsOff().performClick().assertIsOn()
 
             selectTab(R.string.reader_appearance_progress)
             node(R.string.reader_appearance_progress_top).performScrollTo().assertIsOn()

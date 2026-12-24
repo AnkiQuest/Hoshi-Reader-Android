@@ -32,6 +32,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import moe.antimony.hoshi.R
@@ -60,16 +61,9 @@ internal const val ReaderBottomSafeAreaDefaultDp = 18
 internal const val ReaderBottomSafeAreaMinDp = ReaderBottomSafeAreaDefaultDp
 internal const val ReaderBottomSafeAreaMaxDp = 72
 internal const val ReaderBottomSafeAreaStepDp = 2
-internal const val ReaderPageSwipeThresholdDefaultPx = 72
-internal const val ReaderPageSwipeThresholdMinPx = 0
-internal const val ReaderPageSwipeThresholdMaxPx = 360
-internal const val ReaderPageSwipeThresholdStepPx = 18
 
 internal fun Double.coerceReaderPopupScale(): Double =
     coerceIn(ReaderPopupScaleMin, ReaderPopupScaleMax)
-
-internal fun Int.coerceReaderPageSwipeThresholdPx(): Int =
-    coerceIn(ReaderPageSwipeThresholdMinPx, ReaderPageSwipeThresholdMaxPx)
 
 internal fun Int.coerceReaderTopSafeAreaDp(): Int {
     val clamped = coerceIn(ReaderTopSafeAreaMinDp, ReaderTopSafeAreaMaxDp)
@@ -106,9 +100,12 @@ data class ReaderSettings(
     val fontSize: Int = 22,
     val furiganaMode: FuriganaMode = FuriganaMode.Off,
     val viewMode: ReaderViewMode = ReaderViewMode.Paginated,
+    val disablePageSwipes: Boolean = false,
+    val pageTurnAnimation: ReaderPageTurnAnimation = ReaderPageTurnAnimation.Curl,
     val paragraphMode: Boolean = false,
     val maxSentencesPerPage: Int = 0,
     val splitDialogue: Boolean = false,
+    val centerText: Boolean = true,
     val textAnimation: Boolean = false,
     val textSpeed: Int = 35,
     val paragraphClickAdvance: Boolean = false,
@@ -120,7 +117,6 @@ data class ReaderSettings(
     val showStatisticsToggle: Boolean = false,
     val showReadingSpeed: Boolean = false,
     val showReadingTime: Boolean = false,
-    val pageSwipeThresholdPx: Int = ReaderPageSwipeThresholdDefaultPx,
     val horizontalPadding: Int = 5,
     val verticalPadding: Int = 0,
     val topSafeAreaDp: Int = ReaderTopSafeAreaDefaultDp,
@@ -153,6 +149,7 @@ data class ReaderSettings(
     val popupReducedMotionSwipeThreshold: Int = 40,
     @Transient val volumeKeysTurnPages: Boolean = false,
     @Transient val volumeKeysNavigatePopupTerms: Boolean = false,
+    @Transient val volumeKeysNavigateLibrary: Boolean = false,
     @Transient val volumeKeysSeekSasayaki: Boolean = false,
     @Transient val reverseVolumeKeyDirection: Boolean = false,
     @Transient val exitReaderOnFirstBack: Boolean = false,
@@ -163,6 +160,9 @@ data class ReaderSettings(
 ) {
     val continuousMode: Boolean
         get() = viewMode == ReaderViewMode.Continuous
+
+    val supportsPageTurnAnimation: Boolean
+        get() = viewMode == ReaderViewMode.Paginated && !paragraphMode && !eInkMode
 
     val writingModeCss: String
         get() = if (verticalWriting) "vertical-rl" else "horizontal-tb"
@@ -317,6 +317,8 @@ enum class ReaderInterfaceTheme {
 }
 
 enum class ReaderViewMode { Paginated, Continuous }
+
+enum class ReaderPageTurnAnimation { Off, Curl, Card }
 
 internal data class LegacyStatisticsAutostart(
     val onBookOpen: Boolean,
@@ -473,6 +475,7 @@ class ReaderSettingsRepository(
             statisticsSyncMode = StatisticsSyncMode.fromRawValue(preferences[KEY_STATISTICS_SYNC_MODE]),
             volumeKeysTurnPages = preferences[KEY_VOLUME_KEYS_TURN_PAGES] ?: false,
             volumeKeysNavigatePopupTerms = preferences[KEY_VOLUME_KEYS_NAVIGATE_POPUP_TERMS] ?: false,
+            volumeKeysNavigateLibrary = preferences[KEY_VOLUME_KEYS_NAVIGATE_LIBRARY] ?: false,
             volumeKeysSeekSasayaki = preferences[KEY_VOLUME_KEYS_SEEK_SASAYAKI] ?: false,
             reverseVolumeKeyDirection = preferences[KEY_REVERSE_VOLUME_KEY_DIRECTION] ?: false,
             exitReaderOnFirstBack = preferences[KEY_EXIT_READER_ON_FIRST_BACK] ?: false,
@@ -489,6 +492,7 @@ class ReaderSettingsRepository(
         this[KEY_STATISTICS_SYNC_MODE] = settings.statisticsSyncMode.rawValue
         this[KEY_VOLUME_KEYS_TURN_PAGES] = settings.volumeKeysTurnPages
         this[KEY_VOLUME_KEYS_NAVIGATE_POPUP_TERMS] = settings.volumeKeysNavigatePopupTerms
+        this[KEY_VOLUME_KEYS_NAVIGATE_LIBRARY] = settings.volumeKeysNavigateLibrary
         this[KEY_VOLUME_KEYS_SEEK_SASAYAKI] = settings.volumeKeysSeekSasayaki
         this[KEY_REVERSE_VOLUME_KEY_DIRECTION] = settings.reverseVolumeKeyDirection
         this[KEY_EXIT_READER_ON_FIRST_BACK] = settings.exitReaderOnFirstBack
@@ -510,6 +514,7 @@ class ReaderSettingsRepository(
         private val KEY_STATISTICS_SYNC_MODE = stringPreferencesKey("statisticsSyncMode")
         private val KEY_VOLUME_KEYS_TURN_PAGES = booleanPreferencesKey("volumeKeysTurnPages")
         private val KEY_VOLUME_KEYS_NAVIGATE_POPUP_TERMS = booleanPreferencesKey("volumeKeysNavigatePopupTerms")
+        private val KEY_VOLUME_KEYS_NAVIGATE_LIBRARY = booleanPreferencesKey("volumeKeysNavigateLibrary")
         private val KEY_VOLUME_KEYS_SEEK_SASAYAKI = booleanPreferencesKey("volumeKeysSeekSasayaki")
         private val KEY_REVERSE_VOLUME_KEY_DIRECTION = booleanPreferencesKey("reverseVolumeKeyDirection")
         private val KEY_EXIT_READER_ON_FIRST_BACK = booleanPreferencesKey("exitReaderOnFirstBack")
@@ -550,10 +555,16 @@ private fun File.writeReaderProfile(settings: ReaderSettings) {
 
 private fun migrateReaderAppearance(source: JsonObject): JsonObject {
     val result = migrateReaderProgressCountJson(migrateParagraphSettingsJson(source))
-    if ("hideFurigana" !in result && result["furiganaMode"] != JsonNull && result["viewMode"] != JsonNull) {
+    if ("pageSwipeThresholdPx" !in result && "hideFurigana" !in result &&
+        result["furiganaMode"] != JsonNull && result["viewMode"] != JsonNull
+    ) {
         return result
     }
     val fields = result.toMutableMap()
+    val threshold = (fields.remove("pageSwipeThresholdPx") as? JsonPrimitive)?.intOrNull
+    if (threshold != null && "disablePageSwipes" !in fields) {
+        fields["disablePageSwipes"] = JsonPrimitive(threshold <= 0)
+    }
     val hidden = fields.remove("hideFurigana")?.jsonPrimitive?.booleanOrNull == true
     if (fields["furiganaMode"]?.jsonPrimitive?.contentOrNull == null) {
         fields["furiganaMode"] = JsonPrimitive(if (hidden) FuriganaMode.Hidden.name else FuriganaMode.Off.name)
@@ -566,7 +577,6 @@ private fun ReaderSettings.normalizedAppearance(): ReaderSettings =
     copy(
         maxSentencesPerPage = maxSentencesPerPage.coerceIn(0, 10),
         textSpeed = textSpeed.coerceParagraphTextSpeed(),
-        pageSwipeThresholdPx = pageSwipeThresholdPx.coerceReaderPageSwipeThresholdPx(),
         topSafeAreaDp = topSafeAreaDp.coerceReaderTopSafeAreaDp(),
         bottomSafeAreaDp = bottomSafeAreaDp.coerceReaderBottomSafeAreaDp(),
         popupScale = popupScale.coerceReaderPopupScale(),
