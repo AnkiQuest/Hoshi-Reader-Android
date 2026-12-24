@@ -746,6 +746,7 @@
     <string name="anki_queue_remove_title">从队列中移除“%1$s”？</string>
     <string name="anki_queue_paused">等待重新连接原 AnkiConnect 地址。</string>
     <string name="anki_queue_unconfirmed">AnkiConnect 未确认卡片是否已添加。Hoshi 会重试。</string>
+    <string name="anki_queue_held">AnkiConnect 未确认卡片是否已添加。请在 Anki 中检查，然后将其从列表中移除。</string>
     <string name="anki_connect_address">地址</string>
     <string name="anki_connect_url">AnkiConnect URL</string>
     <string name="anki_connect_api_key">API 密钥（可选）</string>

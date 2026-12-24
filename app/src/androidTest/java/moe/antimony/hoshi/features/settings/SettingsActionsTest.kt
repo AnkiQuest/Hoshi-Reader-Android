@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasProgressBarRangeInfo
@@ -146,7 +147,7 @@ class SettingsActionsTest {
             deck = AnkiDeck(1, "deck"), noteType = AnkiNoteType(2, "basic", listOf("front")),
             fields = mapOf("front" to "fixture"), tags = emptySet(), media = emptyList(),
         )
-        var queue by mutableStateOf(AnkiQueueUiState("profile", listOf(note), destination, isSending = true))
+        var queue by mutableStateOf(AnkiQueueUiState("profile", listOf(note), destination, isSending = true, allowDupes = false))
         var sends = 0
         val removed = mutableListOf<Pair<String, String>>()
         compose.setContent {
@@ -172,5 +173,32 @@ class SettingsActionsTest {
         text(R.string.anki_queue_remove).assertDoesNotExist()
         text(R.string.action_remove).performClick()
         compose.runOnIdle { assertEquals(listOf("profile" to "note"), removed) }
+    }
+
+    @Test fun heldCardAsksToCheckAnkiAndCanOnlyBeRemoved() {
+        val destination = AnkiQueueDestination("profile", "test")
+        val note = AnkiQueuedNote(
+            id = "note", destination = destination, addedAtMillis = 1, word = "fixture",
+            deck = AnkiDeck(1, "deck"), noteType = AnkiNoteType(2, "basic", listOf("front")),
+            fields = mapOf("front" to "fixture"), tags = emptySet(), media = emptyList(), addStarted = true,
+        )
+        var queue by mutableStateOf(AnkiQueueUiState("profile", listOf(note), destination, isSending = false, allowDupes = true))
+        compose.setContent {
+            HoshiReaderTheme {
+                AnkiQueueScreen(
+                    state = SettingsLoadState.Loaded(queue), removalError = null, onClose = {}, onRetry = {},
+                    onSend = {}, onRemove = { _, _ -> },
+                )
+            }
+        }
+        text(R.string.anki_queue_held).assertIsDisplayed()
+        text(R.string.anki_queue_send_now).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(context.getString(R.string.anki_queue_remove)).assertIsEnabled()
+
+        // With duplicates disallowed, sending it again is safe.
+        compose.runOnIdle { queue = queue.copy(allowDupes = false) }
+        text(R.string.anki_queue_held).assertDoesNotExist()
+        text(R.string.anki_queue_unconfirmed).assertIsDisplayed()
+        text(R.string.anki_queue_send_now).assertIsEnabled()
     }
 }
