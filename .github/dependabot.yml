@@ -5,9 +5,36 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Kotlin is on its own: Hilt rejects metadata from a newer Kotlin than it
+    # knows, and that must not hold back Hilt, AGP, Gradle or KSP.
+    # Limit concurrent version proposals. Security-update limits are separate.
+    open-pull-requests-limit: 3
     groups:
-      gradle:
-        patterns: ["*"]
+      kotlin:
+        applies-to: version-updates
+        patterns: ["org.jetbrains.kotlin.*","org.jetbrains.kotlin:*"]
+      toolchain-hilt:
+        applies-to: version-updates
+        patterns: ["gradle-wrapper","com.android.*","com.google.dagger*","androidx.hilt:*","com.google.devtools.ksp*"]
+      coroutines:
+        applies-to: version-updates
+        patterns: ["org.jetbrains.kotlinx:kotlinx-coroutines-*"]
+      serialization:
+        applies-to: version-updates
+        patterns: ["org.jetbrains.kotlinx:kotlinx-serialization-*"]
+      compose-ui:
+        applies-to: version-updates
+        patterns: ["androidx.compose:*","io.coil-kt.coil3:*","com.materialkolor:*"]
+      okhttp:
+        applies-to: version-updates
+        patterns: ["com.squareup.okhttp3:*"]
+      androidx-platform:
+        applies-to: version-updates
+        patterns: ["androidx.*"]
+        exclude-patterns: ["androidx.compose:*","androidx.hilt:*"]
+      java-libraries:
+        applies-to: version-updates
+        patterns: ["com.google.re2j:*","org.jsoup:*","net.java.dev.jna:*"]
     cooldown:
       default-days: 7
     commit-message:
