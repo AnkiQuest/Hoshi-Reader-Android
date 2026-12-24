@@ -759,6 +759,7 @@
     <string name="anki_queue_remove_title">Remove “%1$s” from the queue?</string>
     <string name="anki_queue_paused">Waiting for the original AnkiConnect address.</string>
     <string name="anki_queue_unconfirmed">AnkiConnect did not confirm whether the card was added. Hoshi will retry.</string>
+    <string name="anki_queue_held">AnkiConnect did not confirm whether the card was added. Check Anki, then remove it from this list.</string>
     <string name="anki_connect_address">Address</string>
     <string name="anki_connect_url">AnkiConnect URL</string>
     <string name="anki_connect_api_key">API Key (optional)</string>
