@@ -1,156 +1,52 @@
----
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Temporary: finds why the dev shell build fails or hangs. Not for merging.
 name: Android CI
-
-"on":
-  pull_request:
-  push:
-    branches:
-      - main
-      - master # AnkiQuest's fork
+on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
+env:
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=7 -Dorg.gradle.internal.repository.initial.backoff=2000
 jobs:
-  test-and-lint:
-    name: Test and lint
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        heap: [2048m, 6g]
+        run: [1, 2, 3, 4, 5]
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-
-    env:
-      CMAKE_VERSION: "3.31.6"
-      NDK_VERSION: "29.0.14206865"
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Initialize required submodules
-        shell: bash
-        run: |
-          set -euo pipefail
-          git submodule update --init --recursive third_party/hoshidicts-kotlin-bridge
-          git submodule status --recursive
-
-      - name: Set up JDK
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          packages: platform-tools
-
-      - name: Install Android build tools
-        shell: bash
-        run: |
-          set -euo pipefail
-          sdkmanager \
-            "platforms;android-37.1" \
-            "build-tools;37.0.0" \
-            "cmake;${CMAKE_VERSION}" \
-            "ndk;${NDK_VERSION}"
-          ndk_home="${ANDROID_HOME}/ndk/${NDK_VERSION}"
-          echo "ANDROID_NDK_HOME=${ndk_home}" >> "${GITHUB_ENV}"
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
-          targets: aarch64-linux-android,x86_64-linux-android
-
-      - name: Restore Cargo cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: app/src/main/rust/hoshiepub
-
-      - name: Install cargo-ndk
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! command -v cargo-ndk >/dev/null 2>&1; then
-            cargo install cargo-ndk --locked
-          fi
-
-      - name: Restore Gradle cache
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-
-      - name: Test, lint, and assemble debug and device test APKs
-        shell: bash
-        run: |
-          python3 -m pip install -r tools/tests/requirements.txt
-          python3 -m unittest discover -s tools/tests -p 'test_*.py'
-          python3 tools/build-transcription-audio.py --check
-          ./gradlew --no-daemon --stacktrace \
-            "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
-            test lint assembleDebug assembleDebugAndroidTest
-
-      - name: Upload failure reports
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: android-ci-failure-reports
-          path: |
-            app/build/test-results/
-            app/build/reports/tests/
-            app/build/reports/lint-results-debug.*
-          if-no-files-found: ignore
-          retention-days: 7
-
-  preview-apks:
-    name: Build preview APKs
-    needs: test-and-lint
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'HuangAntimony/Hoshi-Reader-Android'
-    concurrency:
-      # An older commit's slow tests must not cancel a newer commit's build.
-      group: preview-apk-build-${{ github.sha }}
-      cancel-in-progress: true
-    uses: ./.github/workflows/build-release-apks.yml # zizmor: ignore[self-repository]
-    with:
-      ref: ${{ github.sha }}
-      preview: true
-    secrets:
-      HOSHI_GOOGLE_CLIENT_ID_RELEASE: ${{ secrets.HOSHI_GOOGLE_CLIENT_ID_RELEASE }}
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-
-  publish-preview:
-    name: Publish rolling preview
-    needs: preview-apks
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    concurrency:
-      group: preview-apk-publish
-      cancel-in-progress: false
-      queue: max
-    steps:
+    timeout-minutes: 45
+    steps: &steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.preview-apks.outputs.commit_sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - run: git submodule update --init --recursive -- third_party/hoshidicts-kotlin-bridge
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
         with:
-          name: signed-release-apks
-          path: release-assets
-      - name: Publish only if this commit is still main
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - name: Build
         env:
-          GH_TOKEN: ${{ github.token }}
-          COMMIT_SHA: ${{ needs.preview-apks.outputs.commit_sha }}
-          BUILD_ID: ${{ needs.preview-apks.outputs.build_id }}
-          BUILT_AT: ${{ needs.preview-apks.outputs.built_at }}
+          HEAP: ${{ matrix.heap }}
+          LOOP: ${{ matrix.loop }}
         run: |
-          python3 tools/publish-preview.py \
-            --directory release-assets --sha "$COMMIT_SHA" \
-            --build-id "$BUILD_ID" \
-            --built-at "$BUILT_AT" \
-            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          export GRADLE_USER_HOME="$HOME/.gradle" OUT="$RUNNER_TEMP/diag"
+          mkdir -p "$OUT"; free -m; df -h /; nproc
+          RETRIES="$GRADLE_OPTS" nix develop -c bash diag.sh
+      - if: always()
+        run: df -h /; free -m; sudo dmesg | grep -iE "oom|killed process" || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diag-${{ matrix.loop && 'loop' || matrix.heap }}-${{ matrix.run }}
+          path: ${{ runner.temp }}/diag
+          retention-days: 5
+  loop:
+    strategy:
+      fail-fast: false
+      matrix:
+        loop: ["1"]
+        run: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps: *steps
