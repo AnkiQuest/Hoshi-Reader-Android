@@ -81,7 +81,7 @@ jobs:
       - name: Restore Gradle cache
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
-      - name: Test, lint, and assemble debug APK
+      - name: Test, lint, and assemble debug and device test APKs
         shell: bash
         run: |
           python3 -m pip install -r tools/tests/requirements.txt
@@ -89,7 +89,7 @@ jobs:
           python3 tools/build-transcription-audio.py --check
           ./gradlew --no-daemon --stacktrace \
             "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
-            test lint assembleDebug
+            test lint assembleDebug assembleDebugAndroidTest
 
       - name: Upload failure reports
         if: failure()
