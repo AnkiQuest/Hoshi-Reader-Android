@@ -12,8 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        heap: [2048m]
-        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        heap: [project]
+        run: [1, 2, 3, 4, 5]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps: &steps
@@ -32,7 +32,7 @@ jobs:
         run: |
           export GRADLE_USER_HOME="$HOME/.gradle" OUT="$RUNNER_TEMP/diag"
           mkdir -p "$OUT"; free -m; df -h /; nproc
-          RETRIES="$GRADLE_OPTS" nix develop -c bash diag.sh
+          RETRIES="$GRADLE_OPTS" nix develop -c bash -c 'GRADLE_OPTS="${GRADLE_OPTS:-} $RETRIES" ./gradlew "$@"' _ assembleDebug lintDebug testDebugUnitTest
       - if: always()
         run: df -h /; free -m; sudo dmesg | grep -iE "oom|killed process" || true
       - if: always()
