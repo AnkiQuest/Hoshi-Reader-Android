@@ -22,6 +22,7 @@ Files added by AnkiQuest (source files carry
 - .github/workflows/ankiquest-zizmor.yml
 - .github/workflows/nightly.yml
 - .github/zizmor.yml
+- app/src/androidTest/java/moe/antimony/hoshi/features/anki/AnkiAmbiguousReplyDeviceTest.kt
 - app/src/main/java/moe/antimony/hoshi/features/anki/AndroidFlashcardApps.kt
 - app/src/main/java/moe/antimony/hoshi/features/anki/AndroidInstalledApps.kt
 - app/src/main/java/moe/antimony/hoshi/features/anki/AnkiClientTrust.kt
