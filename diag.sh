@@ -5,10 +5,15 @@ sample() { while sleep 15; do { date -u +%T; free -m | sed -n 2p; for p in $(pgr
 sample & S=$!
 rc=0
 if [ -z "$LOOP" ]; then
-  J="-Dorg.gradle.jvmargs=-Xmx$HEAP -Dfile.encoding=UTF-8 -XX:+UnlockDiagnosticVMOptions -Xlog:gc,gc+heap=debug,exceptions=info:file=$OUT/gc-%p.log"
-  ( sleep 1320; threads a; sleep 60; threads b ) & W=$!
-  timeout 1500 ./gradlew --stacktrace "$J" assembleDebug lintDebug testDebugUnitTest; rc=$?
-  kill $W
+  cat > "$RUNNER_TEMP/oom.sh" <<X
+#!/bin/sh
+{ date -u +%T; for p in \$(pgrep java); do echo "pid \$p"; jcmd \$p GC.heap_info; jcmd \$p Thread.print; done; } >> "$OUT/oom.txt" 2>&1
+X
+  chmod +x "$RUNNER_TEMP/oom.sh"
+  J="-Dorg.gradle.jvmargs=-Xmx$HEAP -Dfile.encoding=UTF-8 -Xlog:gc:file=$OUT/gc-%p.log:uptime,utctime -XX:OnOutOfMemoryError=$RUNNER_TEMP/oom.sh"
+  ( sleep 1200; threads a ) & W=$!
+  timeout 1260 ./gradlew --stacktrace "$J" assembleDebug lintDebug testDebugUnitTest; rc=$?
+  kill $W; cp -r "$GRADLE_USER_HOME"/daemon/*/daemon-*.out.log "$OUT"/ ; grep -hE "OutOfMemory" "$OUT"/*.log | sort | uniq -c
 else
   J="-Dorg.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8"
   ./gradlew "$J" compileDebugUnitTestKotlin transformDebugUnitTestClassesWithAsm || exit 1

@@ -12,8 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        heap: [2048m, 6g]
-        run: [1, 2, 3, 4, 5]
+        heap: [2048m]
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps: &steps
@@ -41,12 +41,3 @@ jobs:
           name: diag-${{ matrix.loop && 'loop' || matrix.heap }}-${{ matrix.run }}
           path: ${{ runner.temp }}/diag
           retention-days: 5
-  loop:
-    strategy:
-      fail-fast: false
-      matrix:
-        loop: ["1"]
-        run: [1, 2, 3, 4]
-    runs-on: ubuntu-latest
-    timeout-minutes: 80
-    steps: *steps
