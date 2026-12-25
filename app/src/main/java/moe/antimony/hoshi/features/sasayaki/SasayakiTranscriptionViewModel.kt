@@ -253,7 +253,6 @@ internal class SasayakiTranscriptionViewModel internal constructor(
     override fun onCleared() {
         root?.let(coordinator::pause)
         onMatchUpdated = null
-        super.onCleared()
     }
 
     private data class TranscriptSummary(
