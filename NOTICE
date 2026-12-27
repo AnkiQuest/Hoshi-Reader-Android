@@ -49,6 +49,7 @@ AGPL-3.0-or-later; the rest of each file keeps upstream's licence.
 - app/src/main/java/moe/antimony/hoshi/features/anki/AnkiBackend.kt
 - app/src/main/java/moe/antimony/hoshi/features/anki/AnkiDroidClient.kt
 - app/src/main/java/moe/antimony/hoshi/features/anki/AnkiView.kt
+- app/src/main/java/moe/antimony/hoshi/features/sasayaki/SasayakiTranscriptionViewModel.kt
 - app/src/main/res/values-zh-rCN/strings.xml
 - app/src/main/res/values/strings.xml
 - app/src/test/java/moe/antimony/hoshi/features/anki/AnkiDroidClientTest.kt
