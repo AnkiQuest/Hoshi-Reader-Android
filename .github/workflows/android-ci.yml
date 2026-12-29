@@ -91,6 +91,155 @@ jobs:
             "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             test lint assembleDebug assembleDebugAndroidTest
 
+      # Diagnostic draft only. Do not merge this instrumentation experiment.
+      - name: Diagnostic-only Hoshi ambiguity emulator regression
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.action == 'opened' &&
+          github.repository == 'AnkiQuest/Hoshi-Reader-Android' &&
+          github.event.pull_request.draft == true &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.head.ref == 'ci/hoshi-ambiguous-device-diagnostic' &&
+          github.event.pull_request.base.ref == 'master' &&
+          github.event.pull_request.base.sha == '9036b10a7bafa9843b50d7a13defac25e900f711'
+        timeout-minutes: 30
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # The existing Android build and all unit/lint/test-APK tasks have
+          # already finished. Only these exact debug APKs may be installed.
+          readonly app_pkg='org.ankiquest.hoshi.debug'
+          readonly test_pkg='org.ankiquest.hoshi.debug.test'
+          readonly runner="$test_pkg/androidx.test.runner.AndroidJUnitRunner"
+          readonly app_apk='app/build/outputs/apk/debug/app-debug.apk'
+          readonly test_apk='app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk'
+          readonly image='system-images;android-36;google_apis;x86_64'
+          readonly avd='hoshi-ambiguity-api36'
+          readonly serial='emulator-5554'
+          readonly aapt="$ANDROID_HOME/build-tools/37.0.0/aapt"
+          test -f "$app_apk"
+          test -f "$test_apk"
+          "$aapt" dump badging "$app_apk" > "$RUNNER_TEMP/hoshi-app-badging.txt"
+          "$aapt" dump badging "$test_apk" > "$RUNNER_TEMP/hoshi-test-badging.txt"
+          grep -Fq "package: name='$app_pkg'" "$RUNNER_TEMP/hoshi-app-badging.txt"
+          grep -Fq "package: name='$test_pkg'" "$RUNNER_TEMP/hoshi-test-badging.txt"
+          grep '^native-code:' "$RUNNER_TEMP/hoshi-app-badging.txt" | grep -Fq "'x86_64'"
+
+          # A single disposable VM on the public repo's standard Ubuntu runner.
+          test -c /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo chown "$(id -u):$(id -g)" /dev/kvm
+          fi
+          sdkmanager --install emulator "$image"
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          emulator -accel-check
+          adb start-server
+          if adb devices | awk 'NR > 1 && NF { found=1 } END { exit !found }'; then
+            echo 'Refusing to use a runner with another attached device.' >&2
+            exit 1
+          fi
+          printf 'no\n' | avdmanager create avd --name "$avd" --package "$image" --device pixel_6
+          emulator -avd "$avd" -port 5554 -accel on -gpu swiftshader \
+            -no-window -no-snapshot -wipe-data -no-audio -no-boot-anim \
+            -memory 3072 -cores 2 > "$RUNNER_TEMP/hoshi-emulator.log" 2>&1 &
+          emulator_pid=$!
+          cleanup() {
+            local status=$?
+            trap - EXIT
+            if [[ "$status" != 0 ]]; then
+              tail -n 80 "$RUNNER_TEMP/hoshi-emulator.log" >&2 || true
+            fi
+            adb -s "$serial" emu kill >/dev/null 2>&1 || true
+            if kill -0 "$emulator_pid" 2>/dev/null; then
+              kill "$emulator_pid" 2>/dev/null || true
+            fi
+            exit "$status"
+          }
+          trap cleanup EXIT
+          timeout 240s adb -s "$serial" wait-for-device
+          booted=false
+          for attempt in $(seq 1 60); do
+            kill -0 "$emulator_pid"
+            if [[ "$(timeout 10s adb -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" == '1' ]]; then
+              booted=true
+              break
+            fi
+            sleep 5
+          done
+          [[ "$booted" == 'true' ]]
+          [[ "$(adb -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')" == '36' ]]
+          [[ "$(adb -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')" == 'x86_64' ]]
+          adb -s "$serial" shell input keyevent 82
+          adb -s "$serial" shell settings put global window_animation_scale 0
+          adb -s "$serial" shell settings put global transition_animation_scale 0
+          adb -s "$serial" shell settings put global animator_duration_scale 0
+          adb -s "$serial" install -t "$app_apk"
+          adb -s "$serial" install -t "$test_apk"
+          adb -s "$serial" shell pm list instrumentation | tr -d '\r' \
+            | grep -Fx "instrumentation:$runner (target=$app_pkg)"
+
+          run_one() {
+            local label="$1" selection="$2"
+            shift 2
+            local class_name="${selection%#*}" method_name="${selection#*#}"
+            local log="$RUNNER_TEMP/hoshi-instrument-$label.log"
+            timeout 240s adb -s "$serial" shell am instrument -w -r \
+              -e class "$selection" "$@" "$runner" | tr -d '\r' | tee "$log"
+            # adb's exit code alone is not sufficient. Parse the exact raw
+            # instrumentation status records, including the requested method.
+            node - "$log" "$class_name" "$method_name" <<'NODE'
+          const assert = require("node:assert/strict");
+          const fs = require("node:fs");
+          const [log, expectedClass, expectedMethod] = process.argv.slice(2);
+          assert.ok(log && expectedClass && expectedMethod);
+          const text = fs.readFileSync(log, "utf8").replace(/\r/g, "");
+          const records = [];
+          const finalCodes = [];
+          let fields = {};
+          for (const line of text.split("\n")) {
+            let m = /^INSTRUMENTATION_STATUS: (class|test|current|numtests)=(.*)$/.exec(line);
+            if (m) {
+              assert.ok(!(m[1] in fields), "Duplicate status field: " + m[1]);
+              fields[m[1]] = m[2];
+              continue;
+            }
+            m = /^INSTRUMENTATION_STATUS_CODE: (-?\d+)$/.exec(line);
+            if (m) {
+              records.push({ ...fields, code: Number(m[1]) });
+              fields = {};
+              continue;
+            }
+            m = /^INSTRUMENTATION_CODE: (-?\d+)$/.exec(line);
+            if (m) finalCodes.push(Number(m[1]));
+          }
+          assert.deepEqual(records, [1, 0].map(code => ({
+            class: expectedClass,
+            test: expectedMethod,
+            current: "1",
+            numtests: "1",
+            code,
+          })), "Expected exactly one requested test start and successful finish");
+          assert.deepEqual(fields, {});
+          assert.deepEqual(finalCodes, [-1], "Expected exactly one finished instrumentation run");
+          assert.equal(text.match(/^OK \(1 test\)[ \t]*$/gm)?.length, 1, "Expected exactly one passed test summary");
+          assert.doesNotMatch(text, /^(?:FAILURES!!!|INSTRUMENTATION_FAILED:|INSTRUMENTATION_ABORTED:|INSTRUMENTATION_RESULT: (?:shortMsg|longMsg)=)/m);
+          console.log("Verified one passed instrumented test: " + expectedClass + "#" + expectedMethod);
+          NODE
+          }
+
+          readonly ambiguous='moe.antimony.hoshi.features.anki.AnkiAmbiguousReplyDeviceTest#lostReplyIsNotReplayedAcrossAndroidProcessRestart'
+          readonly ui='moe.antimony.hoshi.features.settings.SettingsActionsTest#heldCardAsksToCheckAnkiAndCanOnlyBeRemoved'
+          readonly offline='moe.antimony.hoshi.features.anki.AnkiConnectQueueDeviceTest#offlineMiningKeepsMediaAndDuplicateStateAcrossRepositoryRestart'
+          run_one normal "$ambiguous"
+          fixture="$(cat /proc/sys/kernel/random/uuid)"
+          run_one enqueue "$ambiguous" -e ankiQueuePhase enqueue -e ankiQueueFixture "$fixture"
+          # Retain the private fixture across a new process. No clear/reinstall.
+          adb -s "$serial" shell am force-stop "$app_pkg"
+          run_one resume "$ambiguous" -e ankiQueuePhase resume -e ankiQueueFixture "$fixture"
+          run_one settings "$ui"
+          run_one offline "$offline"
+
       - name: Upload failure reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
